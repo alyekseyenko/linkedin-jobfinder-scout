@@ -24,6 +24,7 @@ const queueService = require('../services/queue_service');
 router.get('/api/health', (req, res) => {
     res.json({
         status: 'ok',
+        features: { knowledgePyramid: true },
         ...mcpService.getHealthStatus()
     });
 });
@@ -192,7 +193,7 @@ router.get('/api/queue/status', async (req, res, next) => {
 });
 
 // 6. Comprehensive LinkedIn Auth Lifecycle
-router.get('/api/auth/status', (req, res) => {
+router.get('/api/auth/status', async (req, res) => {
     const profileCookiesPath = path.join(__dirname, '..', 'linkedin_profile', 'Default', 'Network', 'Cookies');
     const hasProfileSession = fs.existsSync(profileCookiesPath) && fs.statSync(profileCookiesPath).size > 1024;
     
@@ -205,6 +206,7 @@ router.get('/api/auth/status', (req, res) => {
     const envToken = process.env.LI_AT || process.env.LINKEDIN_COOKIE;
     const hasToken = !!(vaultToken || envToken);
     const isConnected = hasProfileSession || hasToken;
+    const companion = await pingDesktopCompanion();
 
     res.json({
         authenticated: isConnected,
@@ -213,10 +215,90 @@ router.get('/api/auth/status', (req, res) => {
         hasProfileSession,
         hasToken,
         engineReady: mcpService.isReady(),
+        companionOnline: companion.online,
+        companionHint: companion.online
+            ? null
+            : 'No Windows: backend\\start-companion.bat ou scripts\\start-neural-windows.ps1',
         message: isConnected 
             ? 'Sessão do LinkedIn associada com sucesso.' 
             : 'LinkedIn desconectado. É necessário ligar a conta para pesquisar e candidatar.'
     });
+});
+
+async function pingDesktopCompanion() {
+    const urls = ['http://host.docker.internal:3009/health', 'http://127.0.0.1:3009/health'];
+    for (const url of urls) {
+        try {
+            const r = await fetch(url, { signal: AbortSignal.timeout(1500) });
+            if (r.ok) return { online: true, url: url.replace('/health', '') };
+        } catch (_) { /* try next */ }
+    }
+    return { online: false, url: null };
+}
+
+router.get('/api/auth/linkedin/companion', async (req, res) => {
+    const ping = await pingDesktopCompanion();
+    res.json({
+        online: ping.online,
+        message: ping.online
+            ? 'Agente local pronto — 1 clique abre o Chrome e captura o li_at.'
+            : 'Agente local offline. No PC: cd backend && npm run companion'
+    });
+});
+
+router.get('/api/auth/linkedin/session-health', async (req, res) => {
+    let hasToken = false;
+    try {
+        vaultService.loadVault();
+        hasToken = !!(vaultService.getSecret('li_at') || process.env.LI_AT || process.env.LINKEDIN_COOKIE);
+    } catch (_) {}
+
+    if (!hasToken) {
+        return res.json({ healthy: false, reason: 'no_token' });
+    }
+    if (!mcpService.isReady()) {
+        return res.json({ healthy: false, reason: 'mcp_not_ready', hasToken: true });
+    }
+    try {
+        await mcpService.callEngine('get_person_profile', { linkedin_username: 'me' });
+        return res.json({ healthy: true, hasToken: true });
+    } catch (err) {
+        return res.json({
+            healthy: false,
+            reason: 'mcp_session_invalid',
+            hasToken: true,
+            message: err.message
+        });
+    }
+});
+
+router.post('/api/auth/linkedin/one-click', async (req, res) => {
+    const ping = await pingDesktopCompanion();
+    if (!ping.online) {
+        return res.status(503).json({
+            success: false,
+            companionRequired: true,
+            message: 'O Chrome no Windows precisa do agente local. Corre: npm run companion (pasta backend) e clica outra vez.'
+        });
+    }
+    try {
+        const r = await fetch(`${ping.url}/login-auto`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(25000)
+        });
+        const data = await r.json().catch(() => ({}));
+        return res.json({
+            success: !!data.success,
+            launched: !!data.launched || !!data.success,
+            message: data.message || 'Janela de login pedida ao Chrome.'
+        });
+    } catch (err) {
+        return res.status(502).json({
+            success: false,
+            message: `Não foi possível abrir o Chrome: ${err.message}`
+        });
+    }
 });
 
 // 6.1 Set LinkedIn li_at Token
@@ -242,13 +324,19 @@ router.post('/api/auth/linkedin/token', (req, res) => {
         // Also persist directly into .env file in root so it survives restarts
         try {
             const rootEnvPath = path.join(__dirname, '..', '..', '.env');
-            if (fs.existsSync(rootEnvPath)) {
-                let envContent = fs.readFileSync(rootEnvPath, 'utf8');
-                envContent = envContent.replace(/^LI_AT=.*$/m, `LI_AT=${cleanToken}`);
-                envContent = envContent.replace(/^LINKEDIN_COOKIE=.*$/m, `LINKEDIN_COOKIE=${cleanToken}`);
-                envContent = envContent.replace(/^LINKEDIN_SESSION_COOKIE=.*$/m, `LINKEDIN_SESSION_COOKIE=${cleanToken}`);
-                fs.writeFileSync(rootEnvPath, envContent, 'utf8');
-            }
+            const upsertEnv = (content, key, value) => {
+                const line = `${key}=${value}`;
+                if (new RegExp(`^${key}=`, 'm').test(content)) {
+                    return content.replace(new RegExp(`^${key}=.*$`, 'm'), line);
+                }
+                const suffix = content.endsWith('\n') || content.length === 0 ? '' : '\n';
+                return `${content}${suffix}${line}\n`;
+            };
+            let envContent = fs.existsSync(rootEnvPath) ? fs.readFileSync(rootEnvPath, 'utf8') : '';
+            envContent = upsertEnv(envContent, 'LI_AT', cleanToken);
+            envContent = upsertEnv(envContent, 'LINKEDIN_COOKIE', cleanToken);
+            envContent = upsertEnv(envContent, 'LINKEDIN_SESSION_COOKIE', cleanToken);
+            fs.writeFileSync(rootEnvPath, envContent, 'utf8');
         } catch (_) {}
 
         // Update cookies.json
@@ -436,5 +524,9 @@ router.post('/api/jobs/:id/autofill/type', async (req, res) => {
         res.status(500).json({ success: false, error: err.message });
     }
 });
+
+// Knowledge pyramid (also mounted via knowledge_pyramid_routes — duplicate for older deployments)
+const knowledgePyramidRoutes = require('./knowledge_pyramid_routes');
+router.use(knowledgePyramidRoutes);
 
 module.exports = router;

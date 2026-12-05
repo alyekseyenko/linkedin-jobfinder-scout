@@ -5,6 +5,13 @@
 #   1. Copy .env.example to .env and configure your free API keys
 #   2. docker compose up --build
 #   3. Open: http://localhost:5173
+#
+# LinkedIn "1 clique" (Chrome visível no teu PC):
+#   Opcional — NÃO está no Docker. No Windows: backend\start-companion.bat
+#   (porta 3009). Pesquisa/scraping usa neural-backend + MCP dentro do Docker.
+#
+# Public CV (Vercel): service cv-public-sync — Job Hunter → GitHub cv every 1h (+ file watch)
+#   Configure CV_PUBLIC_REPO_PATH in .env (local clone of alyekseyenko/cv / tre).
 # ============================================================
 
 services:
@@ -102,6 +109,8 @@ services:
       - GROQ_MODEL_FAST=${GROQ_MODEL_FAST:-openai/gpt-oss-20b}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GEMINI_MODEL_PRIMARY=${GEMINI_MODEL_PRIMARY:-gemini-3.8-flash}
+      # Groq draft + Gemini refine on POST /api/cv/tailor (see .env ATS_TAILOR_ENSEMBLE)
+      - ATS_TAILOR_ENSEMBLE=${ATS_TAILOR_ENSEMBLE:-false}
       - VAULT_SECRET=${VAULT_SECRET:-}
       - PROXY_POOL=${PROXY_POOL:-}
       - USE_QDRANT=${USE_QDRANT:-false}
@@ -132,6 +141,8 @@ services:
       - ./backend/source-state.json:/app/source-state.json
       - ./backend/linkedin_profile:/app/linkedin_profile
       - ./backend/init_session.py:/app/init_session.py
+      - ./backend/data/cover_letter:/app/data/cover_letter
+      - ./backend/data:/app/data
       - vault_data:/app/vault
       - backend_logs:/app/logs
       - patchright_cache:/root/.linkedin-mcp/patchright-browsers
@@ -215,6 +226,40 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # ──────────────────────────────────────────────
+  # 📄 Public CV → GitHub (alyekseyenko/cv) → Vercel auto-deploy
+  # Watches Job Hunter CV/context + publishes every 1h (CV_PUBLISH_INTERVAL_MS)
+  # ──────────────────────────────────────────────
+  cv-public-sync:
+    build:
+      context: ./cv-public-sync
+    container_name: neural-cv-public-sync
+    env_file:
+      - .env
+    environment:
+      - JOB_HUNTER_ROOT=/job-hunter
+      - CV_PUBLISH_INTERVAL_MS=${CV_PUBLISH_INTERVAL_MS:-3600000}
+      - CV_USE_NEURAL=${CV_USE_NEURAL:-1}
+      - CV_NEURAL_URL=http://neural-backend:3001/api/cv/neural
+      - CV_AUTO_PUSH=${CV_AUTO_PUSH:-1}
+      - CV_AUTO_COMMIT=${CV_AUTO_COMMIT:-1}
+      - CV_GIT_BRANCH=${CV_GIT_BRANCH:-main}
+      - CV_GIT_NAME=${CV_GIT_NAME:-CV Bot}
+      - CV_GIT_EMAIL=${CV_GIT_EMAIL:-cv-bot@example.com}
+      - CV_GITHUB_TOKEN=${CV_GITHUB_TOKEN:-}
+    volumes:
+      - ./backend/user_cv.json:/job-hunter/backend/user_cv.json
+      - ./backend/knowledge_base.json:/job-hunter/backend/knowledge_base.json
+      - ./backend/data/cover_letter:/job-hunter/backend/data/cover_letter
+      - ./backend/data/project_knowledge:/job-hunter/backend/data/project_knowledge
+      - ${CV_PUBLIC_REPO_PATH:-./cv-public-repo}:/tre
+      - ${CV_GIT_SSH_DIR:-./.ssh-mount}:/root/.ssh:ro
+    working_dir: /tre
+    depends_on:
+      neural-backend:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres_data:

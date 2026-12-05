@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "updated_at": "",
+  "candidate_name": "Your Name",
+  "identity": {
+    "positioning": "One or two sentences on how you position yourself.",
+    "traits": ["trait with direction"],
+    "growth_goal": "What you want to build and how you want to grow.",
+    "voice_anchors": ["How peers describe the way you work."]
+  },
+  "writing_samples": [
+    { "id": "peer", "author": "A peer recommendation", "language": "en", "use": "tone_only", "text": "Plain text whose tone the letter should match." }
+  ],
+  "banned_phrases": ["I am writing to apply", "passionate about"],
+  "positioning_profiles": [
+    {
+      "id": "engineering",
+      "default": true,
+      "label": "Hands-on engineer",
+      "headline_angle": "Ships production systems end to end.",
+      "match_keywords": ["engineer", "backend", "automation", "python"],
+      "title_families": ["engineer", "lead"],
+      "emphasis_tags": ["automation", "engineering"],
+      "de_emphasize": [],
+      "max_proofs": 3
+    },
+    {
+      "id": "product",
+      "label": "Product-minded owner",
+      "headline_angle": "Owns roadmap, backlog and adoption.",
+      "match_keywords": ["product manager", "roadmap", "backlog", "discovery"],
+      "title_families": ["product_manager"],
+      "emphasis_tags": ["product", "roadmap"],
+      "de_emphasize": ["claiming a title you have not held"],
+      "required_proofs": [],
+      "max_proofs": 3,
+      "limits": { "max_numeric_paragraphs": 2 },
+      "extra_rules": ["Rules that only apply to this kind of role."]
+    }
+  ],
+  "custom_guards": [
+    {
+      "id": "example_require",
+      "when_jd_matches": "leadership|coaching",
+      "mode": "require",
+      "pattern": "\\b(lead|coach|mentor)\\w*",
+      "message": "The JD asks for leadership; include one sentence on it.",
+      "severity": "soft"
+    }
+  ],
+  "known_gaps": [
+    {
+      "id": "pm_title",
+      "gap": "No Product Manager job title on the CV.",
+      "approved_framing": "I have not held the title Product Manager, but I have owned products end to end.",
+      "title_families": ["product_manager"],
+      "use_when": ["product manager"]
+    }
+  ],
+  "current_situation": {
+    "employer": "Current employer",
+    "framing": "How to describe the current role (always positive).",
+    "facts": [
+      { "id": "tenure", "text": "Role at Company since Month Year", "verified": true, "source": "user_cv.json" },
+      { "id": "unconfirmed", "text": "A figure you still need to confirm", "verified": false, "source": "notes" }
+    ]
+  },
+  "proofs": [
+    {
+      "id": "example",
+      "theme": "automation",
+      "tags": ["automation", "workflows"],
+      "situation": "What was the situation?",
+      "action": "What did you do?",
+      "result": "What was the verified result?",
+      "verified": true,
+      "measurement": {
+        "how": "Where the number comes from",
+        "period": "Time window",
+        "disclosable": true,
+        "qualifier": { "words": ["internal"], "numbers": [] }
+      }
+    }
+  ],
+  "why_move": {
+    "private_reason": "Real reason, never written in a letter.",
+    "positive_framings": ["How the letter may phrase the move, positively."]
+  },
+  "tone": {
+    "language": "English (professional)",
+    "voice": "Professional, direct, confident without arrogance. First person.",
+    "style_rules": ["Every skill as a mini story: situation, action, result."],
+    "word_range": [250, 350],
+    "short_word_range": [100, 150],
+    "paragraph_range": [5, 7]
+  },
+  "hard_rules": ["Never criticise the current employer."],
+  "structure": ["Opening", "Proof of impact", "Value for this company", "Leadership", "Motivation to grow", "Close"],
+  "learned_notes": []
+}

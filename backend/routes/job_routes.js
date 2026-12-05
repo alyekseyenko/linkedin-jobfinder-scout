@@ -13,12 +13,15 @@ const cheerio = require('cheerio');
 const vectorEngine = require('../vector_engine');
 const knowledgeService = require('../services/knowledge_service');
 const jobService = require('../services/job_service');
+const { MIN_MATCH_SCORE } = require('../services/match_threshold');
 const mcpService = require('../services/mcp_service');
 const cacheService = require('../services/cache_service');
 const aiEngineClient = require('../services/ai_engine_client');
 const aiService = require('../services/ai_service');
 const { validateBody } = require('../middleware/validation');
 const { JobImportSchema } = require('../contracts/schemas');
+const queueService = require('../services/queue_service');
+const { persistScannedJob } = require('../services/job_persist_service');
 
 // 1. Import Job (from URL or Raw Text)
 router.post('/api/jobs/import', validateBody(JobImportSchema), async (req, res) => {
@@ -369,25 +372,54 @@ router.get('/api/jobs', async (req, res) => {
                 };
                 formattedJobs.push(jobData);
 
-                // Persist to Postgres
-                const jobStatus = analysis.score >= 40 ? 'discovered' : 'ignored';
-                await vectorEngine.dbQuery(
-                    `INSERT INTO jobs (linkedin_id, title, company, location, description, match_score, status, url, updated_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-                     ON CONFLICT (linkedin_id) DO UPDATE SET
-                       match_score = EXCLUDED.match_score, status = EXCLUDED.status, updated_at = NOW()`,
-                    [jobId, finalTitle, finalCompany, jobData.location, description, analysis.score, jobStatus, jobData.url]
-                ).catch(() => null);
+                await persistScannedJob({
+                    jobId,
+                    finalTitle,
+                    finalCompany,
+                    location: jobData.location,
+                    description,
+                    analysis,
+                    url: jobData.url
+                });
             } catch (e) {
                 console.error(`[JOBS] Detail fetch failed for ${jobId}:`, e.message);
             }
         }
 
+        const requestedMin = parseInt(req.query.min_score?.toString() || '', 10);
+        const effectiveMin = Number.isFinite(requestedMin)
+            ? Math.min(100, Math.max(0, requestedMin))
+            : MIN_MATCH_SCORE;
+
         // Sort by matchScore descending: BEST MATCHES WITH CANDIDATE CV FIRST
         formattedJobs.sort((a, b) => (b.matchScore || b.match_score || 0) - (a.matchScore || a.match_score || 0));
+        const qualified = formattedJobs.filter(
+            (j) => (j.matchScore || j.match_score || 0) >= effectiveMin
+        );
 
-        console.log(`[JOBS] Returning ${formattedJobs.length} clean, deduplicated jobs ranked by CV match.`);
-        res.json(formattedJobs);
+        console.log(
+            `[JOBS] Returning ${qualified.length}/${formattedJobs.length} jobs with match >= ${effectiveMin}%.`
+        );
+
+        const includeAll =
+            req.query.include_all === 'true' ||
+            req.query.include_all === '1' ||
+            req.query.all_matches === 'true';
+
+        if (includeAll) {
+            return res.json({
+                jobs: formattedJobs,
+                meta: {
+                    scanned: formattedJobs.length,
+                    qualified: qualified.length,
+                    minMatchScore: effectiveMin,
+                    serverDefaultMin: MIN_MATCH_SCORE,
+                    qualifiedOnly: qualified
+                }
+            });
+        }
+
+        res.json(qualified);
     } catch (error) {
         console.error('[JOBS ERROR]', error.message);
         res.status(500).json({ error: error.message });

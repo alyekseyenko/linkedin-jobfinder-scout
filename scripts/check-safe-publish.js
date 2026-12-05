@@ -16,6 +16,12 @@ const BLOCKED_PATH_RE = [
     /real_backup/i,
     /^backend\/cookies\.json$/i,
     /^backend\/knowledge_base\.json$/i,
+    /^backend\/data\/conhecimento-vadym\.md$/i,
+    /^backend\/data\/vector-export\/.+\.jsonl$/i,
+    /^backend\/data\/portfolio_archive\/.+\.json$/i,
+    /^backend\/data\/portfolio_archive\/overlap\.local\.json$/i,
+    /^backups\//i,
+    /^frontend\/src\/lib\/ats-cv-presets\.local\.ts$/i,
     /^backend\/vault\//i,
     /\.enc$/i
 ];

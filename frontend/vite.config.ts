@@ -47,6 +47,9 @@ export default defineConfig({
             if (id.includes('jspdf')) {
               return 'vendor-pdf';
             }
+            if (id.includes('pdfmake') || id.includes('pdfkit') || id.includes('linebreak')) {
+              return 'vendor-pdfmake';
+            }
             if (id.includes('lottie') || id.includes('@lottiefiles')) {
               return 'vendor-lottie';
             }

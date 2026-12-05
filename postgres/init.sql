@@ -75,6 +75,29 @@ VALUES ('master_user', '{}')
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ============================================================
+-- TABLE: knowledge_pyramid_items
+-- Johari-style competency tiers (CV + ATS gaps + market discoveries)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS knowledge_pyramid_items (
+  id SERIAL PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'master_user',
+  label TEXT NOT NULL,
+  label_key TEXT NOT NULL,
+  tier TEXT NOT NULL CHECK (tier IN ('mastered', 'familiar', 'conscious_gap', 'discovered')),
+  source TEXT DEFAULT 'manual',
+  evidence TEXT,
+  times_seen INT DEFAULT 1,
+  job_refs JSONB DEFAULT '[]'::jsonb,
+  user_confirmed BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW(),
+  UNIQUE (user_id, label_key)
+);
+
+CREATE INDEX IF NOT EXISTS knowledge_pyramid_tier_idx
+  ON knowledge_pyramid_items (user_id, tier);
+
+-- ============================================================
 -- VECTOR SEARCH FUNCTIONS
 -- ============================================================
 

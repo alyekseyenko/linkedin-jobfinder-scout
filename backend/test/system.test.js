@@ -398,4 +398,246 @@ describe('Neural Bot — Staff Principal Test Suite', () => {
             assert.ok(true);
         });
     });
+
+    describe('10. ATS Tailoring & Factual Grounding Engine', () => {
+        const profileRouter = require('../routes/profile_routes');
+        const { buildCandidateDigest, buildAtsContextInsights } = require('../services/cv_digest_service');
+        const internals = profileRouter._atsInternals;
+
+        test('Should sanitize private ROI cost-basis and build rich operational metric anchors', () => {
+            const rawMetrics = {
+                production_workflows: '80+',
+                n8n_executions_last_7_days: 22500,
+                zoho_flow_executions_last_month: 4000,
+                phc_erp_sources: [
+                    { database: 'HabitArmos', base_tables_count: 7823 },
+                    { database: 'EstoresRainha', base_tables_count: 7063 }
+                ],
+                phc_replica_snapshot: {
+                    raw_rows_total: 5364912,
+                    database_size_gb: 8.9,
+                    sync_entities_habitarmos: 24,
+                    sync_entities_estores: 22
+                },
+                bigin_crm_snapshot: { accounts: 893, contacts: 2405, pipeline_records: 1999 },
+                innovation_hub_roi_cost_basis: { internal_hourly_eur: 1, gross_monthly_eur: 100 }
+            };
+
+            const sanitized = internals.sanitizeOperationalMetricsForAts(rawMetrics);
+            assert.strictEqual(sanitized.innovation_hub_roi_cost_basis, undefined, 'Private cost basis must be stripped');
+
+            const anchors = internals.buildAtsTailorAnchors(sanitized, [
+                { title: 'HABITAI', outcomes: ['Single source of truth across 500+ distributors'] }
+            ]);
+            assert.ok(anchors.some(a => a.includes('80+ production workflows')));
+            assert.ok(anchors.some(a => a.includes('22,500 n8n runs/7d')));
+            assert.ok(anchors.some(a => a.includes('habitarmos-phc-replica')));
+            assert.ok(anchors.some(a => a.includes('5.36M rows')));
+            assert.ok(anchors.some(a => a.includes('500+ distributor network')));
+        });
+
+        test('Should preserve AI-tailored HABITARMOS bullets with factual overlap and rank 5 projects without unauthorized claims', () => {
+            const sampleProfile = {
+                personal_info: {
+                    title: 'Digital Transformation Lead & AI/Automation Engineer'
+                },
+                hard_skills: ['Python', 'FastAPI', 'React', 'PostgreSQL', 'Docker', 'GCP'],
+                experience: [
+                    {
+                        company: 'HABITARMOS / ESTORESRAINHA GROUP',
+                        role: 'Digital Transformation Lead & AI/Automation Engineer',
+                        period: 'Jan 2026 - Present',
+                        bullets: [
+                            'Own HABITAI unified platform with PHC SQL Server, MCP orchestration agent, and 80+ production workflows.',
+                            'Run Innovation Hub control tower with 55 projects, ~465h/month saved, and ~2,890% modeled ROI.'
+                        ]
+                    },
+                    {
+                        company: 'HABITARMOS / ESTORESRAINHA GROUP',
+                        role: 'Senior AI Systems and Automation Engineer',
+                        period: 'Jan 2024 - Dec 2025',
+                        bullets: [
+                            'Delivered app-tecnicos field PWA in production for 40 users on Hetzner with Next.js and Twenty CRM.'
+                        ]
+                    },
+                    {
+                        company: 'ALYGEN',
+                        role: 'Founder',
+                        period: 'Jan 2025 - Present',
+                        bullets: [
+                            'Founded ALYGEN B2B lead intelligence engine generating EUR 20k+ closed deals across 6,000+ audits.'
+                        ]
+                    }
+                ],
+                projects: [
+                    {
+                        id: 'p1',
+                        title: 'HABITAI — Unified Platform',
+                        company: 'HABITARMOS / ESTORESRAINHA GROUP',
+                        portfolio_priority: 'flagship',
+                        tech_stack: { platform: ['Next.js', 'FastAPI', 'PostgreSQL'] },
+                        edges_outcomes: ['Unified ERP and CRM across 500+ distributors with 80+ workflows.']
+                    },
+                    {
+                        id: 'p2',
+                        title: 'PHC Cloud Read Replica',
+                        company: 'HABITARMOS / ESTORESRAINHA GROUP',
+                        portfolio_priority: 'high',
+                        tech_stack: { warehouse: ['PostgreSQL', 'Python', 'dbt'] },
+                        edges_outcomes: ['Replicated 5M+ rows (24+22 tables) every 15 minutes with 99.1% reliability.']
+                    }
+                ]
+            };
+
+            const aiTailoredExp = [
+                {
+                    company: 'HABITARMOS / ESTORESRAINHA GROUP',
+                    role: 'Digital Transformation Lead & AI/Automation Engineer',
+                    period: 'Jan 2026 - Present',
+                    bullets: [
+                        'Architected HABITAI with MCP orchestration agent and 80+ production workflows across PHC SQL Server and CRM.',
+                        'Invented unrelated quantum blockchain compiler on AWS Kubernetes.'
+                    ]
+                }
+            ];
+
+            const consolidated = internals.consolidateHabitarmosInExperience(
+                aiTailoredExp,
+                sampleProfile.experience,
+                sampleProfile.projects,
+                'Principal AI Engineer Python FastAPI PostgreSQL MCP',
+                3
+            );
+            const grounded = internals.groundExperienceBullets(
+                consolidated,
+                sampleProfile.experience,
+                sampleProfile.projects,
+                'Principal AI Engineer Python FastAPI PostgreSQL MCP'
+            );
+
+            assert.strictEqual(grounded[0].period, 'Jan 2024 - Present');
+            assert.strictEqual(grounded[0].role_timeline.length, 2);
+            assert.ok(
+                grounded[0].bullets.some((b) => b.includes('Architected HABITAI with MCP orchestration agent')),
+                'Grounded AI-tailored HABITAI bullet should be preserved (job-ranked order may vary)'
+            );
+            assert.ok(
+                !grounded[0].bullets.some(b => b.includes('quantum blockchain')),
+                'Ungrounded hallucinated bullet must be replaced'
+            );
+
+            const canonical = internals.applyCanonicalCandidateTitle(
+                {
+                    personal_info: { title: 'Lead Product Engineer' },
+                    target_headline: 'Principal Engineer',
+                    summary: 'Principal engineer experienced in Python.',
+                    experience: [{ company: 'HABITARMOS / ESTORESRAINHA GROUP', role: 'Principal Engineer', period: '2020 - Present', bullets: [] }]
+                },
+                sampleProfile
+            );
+            assert.strictEqual(
+                canonical.personal_info.title,
+                'Digital Transformation Lead & AI/Automation Engineer'
+            );
+            assert.strictEqual(canonical.target_headline, 'Digital Transformation Lead & AI/Automation Engineer');
+            assert.ok(canonical.summary.startsWith('Digital transformation lead'));
+
+            const adapted = internals.applyCanonicalCandidateTitle(
+                {
+                    personal_info: { title: 'Ignored' },
+                    target_headline: 'Digital Transformation Lead, AI Automation for data platforms',
+                    summary: 'Built HABITAI.',
+                    experience: []
+                },
+                sampleProfile
+            );
+            assert.strictEqual(
+                adapted.target_headline,
+                'Digital Transformation Lead, AI Automation for data platforms'
+            );
+            assert.strictEqual(
+                adapted.personal_info.title,
+                'Digital Transformation Lead & AI/Automation Engineer'
+            );
+
+            const withProfit = internals.ensureHabitarmosProfitFact({
+                summary: 'Built HABITAI for the group.',
+                experience: [
+                    {
+                        company: 'HABITARMOS / ESTORESRAINHA GROUP',
+                        role: 'Digital Transformation Lead & AI/Automation Engineer',
+                        bullets: ['Shipped 80 production workflows.']
+                    }
+                ]
+            });
+            assert.ok(!/EUR\s*8\.7/.test(withProfit.summary));
+            assert.match(withProfit.experience[0].bullets[0], /~2x nominal|commercial volume/i);
+
+            const mixed = internals.separateExperienceAndProjects(
+                {
+                    experience: [
+                        {
+                            company: 'HABITARMOS / ESTORESRAINHA GROUP',
+                            role: 'Lead',
+                            bullets: [
+                                'Own HABITAI unified platform with 80+ production workflows.',
+                                'Built HABITAI cockpit integrating ERP and CRM for four brands.',
+                                'PHC read-replica synced 5M+ rows with 99.1% reliability.',
+                                'Innovation Hub saved 465 hours per month.'
+                            ]
+                        }
+                    ],
+                    selected_projects: [
+                        {
+                            name: 'HABITAI — Unified Platform',
+                            impact: 'Unified ERP and CRM with 80+ workflows.'
+                        },
+                        {
+                            name: 'PHC Cloud Read Replica',
+                            impact: 'Replicated 5M+ rows across 24+22 tables.'
+                        },
+                        {
+                            name: 'SENTINEL v2.3',
+                            impact: 'Spec-driven multi-agent supply-chain orchestration with LangGraph.'
+                        }
+                    ]
+                },
+                'LangGraph FastAPI PostgreSQL'
+            );
+            assert.ok(mixed.experience[0].bullets.length <= 4);
+            assert.ok(!mixed.experience[0].bullets.some((b, i, arr) => i > 0 && /habitai/i.test(b) && arr.some((x, j) => j !== i && /habitai/i.test(x))));
+            assert.ok(mixed.selected_projects.some((p) => /sentinel/i.test(p.name)));
+            assert.ok(!mixed.selected_projects.some((p) => /habitai/i.test(p.name)));
+
+            const compound = internals.defuseCompoundExperienceBullets(
+                [
+                    'Architected HABITAI with MCP orchestration agent and 80+ production workflows across PHC SQL Server and CRM.'
+                ],
+                sampleProfile.experience.flatMap((e) => e.bullets || []),
+                'Principal AI Engineer Python FastAPI PostgreSQL MCP'
+            );
+            assert.ok(compound.length === 1);
+            assert.ok(
+                !(/\bhabitai\b/i.test(compound[0]) && /\bphc\b/i.test(compound[0])),
+                'Compound HABITAI+PHC bullet should collapse to a single-theme line'
+            );
+
+            let cvObj = {
+                summary: 'Principal engineer experienced in Python, AWS, Kubernetes, and FastAPI.',
+                target_headline: 'AI Architect on Azure and GCP',
+                hard_skills: ['Python', 'AWS', 'Kubernetes', 'FastAPI'],
+                experience: grounded,
+                selected_projects: []
+            };
+            cvObj = internals.stripUnauthorizedClaimsFromCv(cvObj, sampleProfile);
+            assert.ok(!cvObj.summary.toLowerCase().includes('aws'));
+            assert.ok(!cvObj.summary.toLowerCase().includes('kubernetes'));
+            assert.deepStrictEqual(cvObj.hard_skills, ['Python', 'FastAPI']);
+
+            const digest = buildCandidateDigest({ jobTitle: 'AI Engineer', jobDescription: 'FastAPI LangGraph PostgreSQL' });
+            const insights = buildAtsContextInsights({ jobTitle: 'AI Engineer', jobDescription: 'FastAPI LangGraph PostgreSQL' }, [], digest);
+            assert.ok(Array.isArray(insights.ranked_projects));
+            assert.ok(Array.isArray(insights.metric_highlights));
+        });
+    });
 });

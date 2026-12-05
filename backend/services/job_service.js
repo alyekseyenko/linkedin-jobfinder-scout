@@ -131,7 +131,8 @@ function calculateMatchAnalysis(description = '', jobTitle = '', candidateProfil
     // Softer curve: most tech JDs hit 4+ domain tokens and used to always grant 20/20 (~same total ~70%).
     const domainScore = Math.min(20, Math.round(domainHits * 2));
 
-    // Total realistic score between 15% and 98%
+    // Display cap only. 98 is not a measured match precision.
+    // Score = title overlap + share of JD skills found on the profile + domain keywords.
     const totalScore = Math.min(98, Math.max(15, titleScore + skillsScore + domainScore));
 
     const workAreaMatch = description.match(/(Software Engineering|Data Science|DevOps|Cloud Architecture|Full-Stack|AI Systems|AI Automation|Machine Learning|Product Management)/i);

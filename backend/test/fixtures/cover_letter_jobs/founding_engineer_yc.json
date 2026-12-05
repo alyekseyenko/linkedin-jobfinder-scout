@@ -1,0 +1,10 @@
+{
+  "id": "founding_engineer_yc",
+  "source": "placeholder",
+  "note": "PLACEHOLDER: a generic YC-style founding engineer posting written for the eval. Replace title, company and description with a real Work at a Startup posting.",
+  "language": "en",
+  "title": "Founding Engineer",
+  "company": "Lumen Agents",
+  "url": "",
+  "description": "We are a seed-stage YC company building AI agents that automate back-office work for small businesses.\n\nWhat you will do\n- Ship full-stack features end to end in TypeScript and Python, from database schema to UI.\n- Build LLM agents and tool integrations (APIs, webhooks, CRMs and ERPs) that run reliably in production.\n- Talk directly with customers every week and turn their problems into product.\n- Set up the engineering foundations: CI, monitoring, security and cost control.\n\nYou have\n- 4+ years building production software, ideally in a startup.\n- Experience with LLMs, prompt design and evaluation.\n- Strong ownership: you decide, ship and measure without waiting for specs.\n\nCompetitive salary and meaningful equity. In person in San Francisco or remote within Europe."
+}

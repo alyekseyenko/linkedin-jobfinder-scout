@@ -37,6 +37,16 @@ export function linkLabelFromHref(href: string, raw?: string): string {
   }
 }
 
+/** Visible URL text for print/ATS: "github.com/user/repo" (no scheme, no www, no trailing slash). */
+export function shortUrlLabel(href: string): string {
+  if (/^mailto:/i.test(href)) return href.replace(/^mailto:/i, '');
+  return href
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .replace(/[?#].*$/, '')
+    .replace(/\/+$/, '');
+}
+
 function pushSegment(segments: TextSegment[], type: 'text' | 'link', value: string, href?: string) {
   if (!value) return;
   if (type === 'text') {
@@ -59,7 +69,10 @@ function mergeAdjacentText(segments: TextSegment[]): TextSegment[] {
 }
 
 /** Split plain text into normal text and clickable links (URLs + emails). */
-export function parseTextSegments(input: string): TextSegment[] {
+export function parseTextSegments(
+  input: string,
+  options?: { shortUrlLabels?: boolean }
+): TextSegment[] {
   if (!input) return [];
   const segments: TextSegment[] = [];
   const matchers: Array<{ re: RegExp; kind: 'url' | 'email' }> = [
@@ -75,7 +88,9 @@ export function parseTextSegments(input: string): TextSegment[] {
     re.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(input)) !== null) {
-      matches.push({ start: m.index, end: m.index + m[0].length, raw: m[0], kind });
+      const raw = m[0].replace(/[.,;:!?]+$/, '');
+      if (!raw) continue;
+      matches.push({ start: m.index, end: m.index + raw.length, raw, kind });
     }
   }
   matches.sort((a, b) => a.start - b.start || b.end - a.end);
@@ -90,12 +105,13 @@ export function parseTextSegments(input: string): TextSegment[] {
     if (match.start > cursor) {
       pushSegment(segments, 'text', input.slice(cursor, match.start));
     }
-    const href =
-      match.kind === 'email' ? ensureHref(match.raw) : ensureHref(match.raw);
+    const href = ensureHref(match.raw);
     const label =
       match.kind === 'email'
         ? match.raw
-        : linkLabelFromHref(href, match.raw);
+        : options?.shortUrlLabels
+          ? shortUrlLabel(href)
+          : linkLabelFromHref(href, match.raw);
     pushSegment(segments, 'link', label, href);
     cursor = match.end;
   }

@@ -60,6 +60,97 @@ export interface Profile {
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '');
 
+export type KnowledgePyramidTier = 'mastered' | 'familiar' | 'conscious_gap' | 'discovered';
+
+export interface KnowledgePyramidItem {
+  id: number;
+  label: string;
+  tier: KnowledgePyramidTier;
+  source: string;
+  evidence?: string | null;
+  times_seen: number;
+  job_refs?: Array<{ jobTitle?: string; company?: string; source?: string; seen_at?: string }>;
+  user_confirmed: boolean;
+}
+
+export interface KnowledgePyramidResponse {
+  success: boolean;
+  layers: Record<KnowledgePyramidTier, KnowledgePyramidItem[]>;
+  meta: { total: number; labels: Record<KnowledgePyramidTier, string>; description_pt: string };
+  items: KnowledgePyramidItem[];
+}
+
+export type CoverLetterFact = { id: string; text: string; verified: boolean; source?: string };
+export type CoverLetterContext = {
+  candidate_name: string;
+  current_situation: { employer: string; framing: string; facts: CoverLetterFact[] };
+  [key: string]: unknown;
+};
+export type CoverLetterBrief = { attraction: string; method_fit: string; first_90_days: string };
+export type CoverLetterJobPayload = { jobTitle: string; company: string; jobDescription: string; jobUrl?: string };
+export type CoverLetterBody = { greeting: string; paragraphs: string[]; closing: string; signature: string };
+export type CoverLetterIssue = { rule: string; severity: 'hard' | 'soft'; message: string };
+export type CoverLetterLength = 'both' | 'full' | 'short';
+export type CoverLetterLanguage = 'en' | 'pt-PT';
+export type CoverLetterVersion = {
+  letter: CoverLetterBody;
+  text: string;
+  word_count: number;
+  word_range: [number, number];
+  issues: CoverLetterIssue[];
+  warnings: string[];
+};
+export type CoverLetterCoverage = {
+  requirement: string;
+  importance: 'high' | 'medium' | 'low';
+  keywords: string[];
+  proof_ids: string[];
+  cv_skills?: string[];
+  gap_id: string | null;
+  status: 'proof' | 'cv' | 'gap' | 'uncovered';
+};
+export type GeneratedCoverLetter = {
+  letter: CoverLetterBody;
+  text: string;
+  word_count: number;
+  proofs_used: Array<{ id: string; theme: string }>;
+  warnings: string[];
+  issues?: CoverLetterIssue[];
+  versions?: Partial<Record<'full' | 'short', CoverLetterVersion>>;
+  coverage?: CoverLetterCoverage[];
+  positioning_profile?: string | null;
+  gaps_addressed?: string[];
+  title_check?: {
+    status: 'ok' | 'gap' | 'unknown';
+    family: string | null;
+    title_gap: boolean;
+    years_gap: boolean;
+    min_years: number | null;
+    candidate_years: number | null;
+    warnings: string[];
+  };
+  language?: CoverLetterLanguage;
+  length?: CoverLetterLength;
+  format?: 'standard' | 'compact';
+};
+
+async function coverLetterRequest<T>(path: string, method: 'GET' | 'POST' | 'PUT', body?: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const issues = Array.isArray(data.issues)
+      ? data.issues.map((i: { field?: string; message?: string }) => `${i.field || 'field'}: ${i.message}`).join(' ')
+      : '';
+    const missing = Array.isArray(data.missing) ? ` Missing: ${data.missing.join(', ')}.` : '';
+    throw new Error(`${issues || data.error || 'Cover letter request failed.'}${missing}`);
+  }
+  return data as T;
+}
+
 export const mcpService = {
   /**
    * Check if backend and MCP are ready
@@ -125,6 +216,7 @@ export const mcpService = {
     maxPages?: number;
     resultsLimit?: number;
     maxDays?: number;
+    includeAllMatches?: boolean;
   }, limit: number = 7): Promise<Job[]> {
     const finalLimit = config.resultsLimit || limit;
     const params = new URLSearchParams({
@@ -160,10 +252,70 @@ export const mcpService = {
 
     // Always send max_days (default 30 if not set, to be permissive)
     params.append('max_days', (config.maxDays || 30).toString());
+
+    if (config.includeAllMatches) {
+      params.append('include_all', 'true');
+    }
     
     const response = await fetch(`${API_BASE}/jobs?${params.toString()}`);
     if (!response.ok) throw new Error('Failed to fetch jobs');
-    return await response.json();
+    const data = await response.json();
+    if (data && Array.isArray(data.jobs)) {
+      return data.jobs as Job[];
+    }
+    return data as Job[];
+  },
+
+  async searchJobsWithMeta(
+    config: {
+      keywords: string;
+      location: string;
+      experience?: string[];
+      jobType?: string[];
+      remote?: boolean;
+      workMode?: string;
+      datePosted?: string;
+      maxPages?: number;
+      resultsLimit?: number;
+      maxDays?: number;
+      minMatchScore?: number;
+    },
+    limit?: number
+  ): Promise<{
+    jobs: Job[];
+    meta?: { scanned: number; qualified: number; minMatchScore: number; serverDefaultMin?: number };
+  }> {
+    const finalLimit = config.resultsLimit || limit || 7;
+    const params = new URLSearchParams({
+      keywords: config.keywords,
+      location: config.location || 'Portugal',
+      limit: finalLimit.toString(),
+      results_limit: finalLimit.toString(),
+      include_all: 'true'
+    });
+    if (config.experience?.length) {
+      params.append('experience_level', config.experience[0].toLowerCase().replace('-', '_'));
+    }
+    if (config.jobType?.length) {
+      params.append('job_type', config.jobType[0].toLowerCase().replace('-', '_'));
+    }
+    if (config.workMode) params.append('work_mode', config.workMode);
+    if (config.remote) params.append('remote', 'true');
+    if (config.datePosted) params.append('date_posted', config.datePosted);
+    if (config.maxPages) params.append('max_pages', config.maxPages.toString());
+    params.append('max_days', (config.maxDays || 30).toString());
+    if (config.minMatchScore != null && config.minMatchScore >= 0) {
+      params.append('min_score', String(Math.min(100, Math.max(0, config.minMatchScore))));
+    }
+
+    const response = await fetch(`${API_BASE}/jobs?${params.toString()}`);
+    if (!response.ok) throw new Error('Failed to fetch jobs');
+    const data = await response.json();
+    if (data?.jobs) {
+      return { jobs: data.jobs, meta: data.meta };
+    }
+    const jobs = Array.isArray(data) ? data : [];
+    return { jobs, meta: { scanned: jobs.length, qualified: jobs.length, minMatchScore: 85 } };
   },
 
   /**
@@ -400,6 +552,7 @@ export const mcpService = {
    */
   async getAutopilotStatus(): Promise<{
     enabled: boolean;
+    minMatchScore?: number;
     dailyLimit: number;
     intervalHours: number;
     maxPages: number;
@@ -517,6 +670,48 @@ export const mcpService = {
       throw new Error(issueMsg || errData.error || errData.detail || 'Failed to tailor ATS CV');
     }
     return await response.json();
+  },
+
+  async getCoverLetterContext(): Promise<{ context: CoverLetterContext; unverified: CoverLetterFact[] }> {
+    return coverLetterRequest('/cover-letter/context', 'GET');
+  },
+
+  async saveCoverLetterContext(context: CoverLetterContext): Promise<{ context: CoverLetterContext; unverified: CoverLetterFact[] }> {
+    return coverLetterRequest('/cover-letter/context', 'PUT', { context });
+  },
+
+  async learnCoverLetterContext(text: string): Promise<{
+    changes: string[];
+    summary: string;
+    confirmed: boolean;
+    unverified: CoverLetterFact[];
+  }> {
+    return coverLetterRequest('/cover-letter/context/learn', 'POST', { text });
+  },
+
+  async draftCoverLetterBrief(payload: CoverLetterJobPayload & { scoutNotes?: string }): Promise<{
+    brief: CoverLetterBrief;
+    gaps: string[];
+    suggested: boolean;
+  }> {
+    return coverLetterRequest('/cover-letter/brief', 'POST', payload);
+  },
+
+  async generateCoverLetter(
+    payload: CoverLetterJobPayload & {
+      brief: CoverLetterBrief;
+      tailoredCv?: unknown;
+      format?: 'standard' | 'compact';
+      length?: CoverLetterLength;
+      language?: CoverLetterLanguage;
+      hiringManager?: string;
+    }
+  ): Promise<GeneratedCoverLetter> {
+    return coverLetterRequest('/cover-letter/generate', 'POST', payload);
+  },
+
+  async approveCoverLetter(payload: { jobTitle: string; company: string; text: string }): Promise<{ success: boolean }> {
+    return coverLetterRequest('/cover-letter/approve', 'POST', payload);
   },
 
   /**
@@ -870,6 +1065,8 @@ export const mcpService = {
     hasProfileSession: boolean;
     hasToken: boolean;
     engineReady: boolean;
+    companionOnline?: boolean;
+    companionHint?: string | null;
     message: string;
   }> {
     const res = await fetch(`${API_BASE}/auth/status`);
@@ -895,6 +1092,16 @@ export const mcpService = {
     return await res.json();
   },
 
+  /** Reinicia o motor MCP e valida sessão LinkedIn no browser headless do backend */
+  async triggerNeuralHandshake(): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/login`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || `Handshake falhou (${res.status})`);
+    }
+    return data;
+  },
+
   /**
    * Logout from LinkedIn and revoke session
    */
@@ -913,28 +1120,77 @@ export const mcpService = {
    */
   async getDesktopCompanionStatus(): Promise<boolean> {
     try {
-      const res = await fetch('http://127.0.0.1:3009/health', { 
+      const res = await fetch('http://127.0.0.1:3009/health', {
         method: 'GET',
-        signal: AbortSignal.timeout(1500) 
+        signal: AbortSignal.timeout(1500)
       });
-      return res.ok;
+      if (res.ok) return true;
+    } catch (_) {
+      /* try backend probe (Docker → host.docker.internal:3009) */
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/linkedin/companion`, {
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      return !!data.online;
     } catch (_) {
       return false;
     }
   },
 
+  async getKnowledgePyramid(sync = false): Promise<KnowledgePyramidResponse> {
+    const q = sync ? '?sync=true' : '';
+    const res = await fetch(`${API_BASE}/knowledge-pyramid${q}`);
+    if (!res.ok) throw new Error('Falha ao carregar pirâmide de conhecimento');
+    return res.json();
+  },
+
+  async syncKnowledgePyramid(): Promise<KnowledgePyramidResponse> {
+    const res = await fetch(`${API_BASE}/knowledge-pyramid/sync`, { method: 'POST' });
+    if (!res.ok) throw new Error('Falha ao sincronizar pirâmide');
+    return res.json();
+  },
+
+  async updateKnowledgePyramidTier(id: number, tier: KnowledgePyramidTier) {
+    const res = await fetch(`${API_BASE}/knowledge-pyramid/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier })
+    });
+    if (!res.ok) throw new Error('Não foi possível atualizar o nível');
+    return res.json();
+  },
+
+  async addKnowledgePyramidItem(label: string, tier: KnowledgePyramidTier = 'familiar') {
+    const res = await fetch(`${API_BASE}/knowledge-pyramid/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label, tier })
+    });
+    if (!res.ok) throw new Error('Não foi possível adicionar competência');
+    return res.json();
+  },
+
   /**
    * Trigger 1-Click Interactive Chrome Login via Desktop Companion
    */
-  async triggerDesktopLogin(): Promise<{ success: boolean; message: string }> {
-    const res = await fetch('http://127.0.0.1:3009/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
+  async triggerDesktopLogin(): Promise<{ success: boolean; launched?: boolean; message: string; companionRequired?: boolean; autoLogin?: boolean }> {
+    try {
+      const local = await fetch('http://127.0.0.1:3009/login-auto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(20000)
+      });
+      if (local.ok) return await local.json();
+    } catch (_) { /* companion may only be reachable via backend */ }
+
+    const res = await fetch(`${API_BASE}/auth/linkedin/one-click`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Falha ao comunicar com o navegador de login.');
+      throw new Error(data.message || 'Falha ao abrir Chrome para login automático.');
     }
-    return await res.json();
+    return data;
   }
 };

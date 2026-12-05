@@ -1,8 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Database, FileText, Download, Loader2, Sparkles, Target, TrendingUp } from 'lucide-react';
 import { mcpService } from '../lib/mcp-service';
-import { downloadAtsCvPdf } from '../lib/ats-pdf-export';
-import { collectProfileLinks, parseTextSegments } from '../lib/ats-linkify';
+import {
+  buildAtsCvPdfDocument,
+  buildCvPdfFilename,
+  compactTailoredCvForPdf,
+  downloadAtsCvPdf
+} from '../lib/ats-pdf-export';
+import { ATS_CV_PRESETS, type AtsCvPreset } from '../lib/ats-cv-presets';
+import { AtsCvDocument } from './AtsCvDocument';
+import { CoverLetterPanel, TeachMotivationPanel } from './CoverLetterPanel';
 
 type CoreCompetencies = {
   leadership_and_delivery?: string[];
@@ -29,10 +36,18 @@ type TailoredCv = {
     role_timeline?: Array<{ role: string; period: string }>;
     bullets?: string[];
   }>;
-  selected_projects?: Array<{ name: string; impact?: string }>;
+  selected_projects?: Array<{
+    name: string;
+    impact?: string;
+    tech?: string[];
+    link?: string;
+    period?: string;
+    company?: string;
+  }>;
   hard_skills?: string[];
   education?: Array<string | { degree?: string; institution?: string; details?: string }>;
   certifications?: string[];
+  languages?: string[];
   keywords_used?: string[];
   fit_notes?: string;
 };
@@ -85,40 +100,6 @@ function cleanAtsCopy(text: string) {
   return text.replace(/\u2014|\u2013/g, ',').replace(/\s+/g, ' ').trim();
 }
 
-function AtsLinkify({ text }: { text: string }) {
-  const segments = parseTextSegments(cleanAtsCopy(text));
-  if (!segments.length) return null;
-  return (
-    <>
-      {segments.map((seg, i) =>
-        seg.type === 'link' ? (
-          <a
-            key={i}
-            href={seg.href}
-            className="text-sky-700 hover:underline font-medium"
-            target={seg.href.startsWith('mailto:') ? undefined : '_blank'}
-            rel={seg.href.startsWith('mailto:') ? undefined : 'noreferrer'}
-          >
-            {seg.value}
-          </a>
-        ) : (
-          <span key={i}>{seg.value}</span>
-        )
-      )}
-    </>
-  );
-}
-
-function formatAtsPeriod(period: string) {
-  if (!period) return '';
-  return period
-    .replace(/\u2014|\u2013/g, ' - ')
-    .replace(/\s+to\s+/gi, ' - ')
-    .replace(/\s*-\s*/g, ' - ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function ChanceRing({
   percent,
   label,
@@ -167,26 +148,6 @@ function ChanceRing({
   );
 }
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <h3 className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-900 border-b border-slate-300 pb-1 mb-2.5">
-      {children}
-    </h3>
-  );
-}
-
-function formatEdu(edu: string | { degree?: string; institution?: string; details?: string }) {
-  if (typeof edu === 'string') return cleanAtsCopy(edu);
-  const line = `${edu.degree || ''}${edu.institution ? `, ${edu.institution}` : ''}${edu.details ? ` (${edu.details})` : ''}`;
-  return cleanAtsCopy(line);
-}
-
-const COMPETENCY_LABELS: Record<string, string> = {
-  leadership_and_delivery: 'Leadership & delivery',
-  technical: 'Technical',
-  platforms_and_tools: 'Platforms & tools'
-};
-
 export default function AtsCvPage() {
   const [jobUrl, setJobUrl] = useState('');
   const [jobDescription, setJobDescription] = useState('');
@@ -200,6 +161,49 @@ export default function AtsCvPage() {
   const [contextInsights, setContextInsights] = useState<ContextInsights | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wantCoverLetter, setWantCoverLetter] = useState(false);
+  const [coverJob, setCoverJob] = useState<{ title: string; company: string; description: string; url?: string } | null>(
+    null
+  );
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+
+  const loadPreset = (preset: AtsCvPreset) => {
+    setError(null);
+    setActivePresetId(preset.id);
+    setFitAssessment(null);
+    setAgentTrace([]);
+    setJobSource('curated_2026_preset');
+    setContextInsights(null);
+    setTarget({ jobTitle: preset.trackTitle, company: '' });
+    setTailored({
+      ...preset.cv,
+      keywords_used: preset.keywords,
+      fit_notes: preset.fitNotes
+    });
+  };
+
+  const downloadPresetPdf = (preset: AtsCvPreset) => {
+    void downloadAtsCvPdf(preset.cv, preset.fileBase, {
+      targetRole: preset.trackTitle,
+      keywords: preset.keywords
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'PDF export failed.');
+    });
+  };
+
+  const downloadAllPresetsPdf = async () => {
+    for (const preset of ATS_CV_PRESETS) {
+      try {
+        await downloadAtsCvPdf(preset.cv, preset.fileBase, {
+          targetRole: preset.trackTitle,
+          keywords: preset.keywords
+        });
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'PDF export failed.');
+        break;
+      }
+    }
+  };
 
   const handleGenerate = async () => {
     const url = jobUrl.trim();
@@ -209,8 +213,10 @@ export default function AtsCvPage() {
       return;
     }
     setError(null);
+    setActivePresetId(null);
     setLoading(true);
     setTailored(null);
+    setCoverJob(null);
     setFitAssessment(null);
     setAgentTrace([]);
     setJobSource(null);
@@ -234,6 +240,12 @@ export default function AtsCvPage() {
         if (result.job_context.jobUrl) setJobUrl(result.job_context.jobUrl);
       }
       setTailored(result.tailored_cv);
+      setCoverJob({
+        title: result.job_context?.title || result.target?.jobTitle || jobTitle.trim(),
+        company: result.job_context?.company || result.target?.company || company.trim(),
+        description: result.job_context?.description || desc,
+        url: result.job_context?.jobUrl || normalizedUrl || undefined
+      });
       setFitAssessment(result.fit_assessment ?? null);
       setTarget(result.target);
       setAgentTrace(result.agent_trace || []);
@@ -246,40 +258,125 @@ export default function AtsCvPage() {
     }
   };
 
+  const keywordsUsed = tailored?.keywords_used;
+  const targetRole = target?.jobTitle || jobTitle;
+  const targetCompany = target?.company || company;
+
   const exportSinglePagePdf = () => {
     if (!tailored) return;
-    const cleanRole = (target?.jobTitle || jobTitle || 'Role').replace(/[^a-zA-Z0-9]/g, '_').slice(0, 25);
-    const cleanCo = (target?.company || company || 'Company').replace(/[^a-zA-Z0-9]/g, '_').slice(0, 20);
-    downloadAtsCvPdf(tailored, `ATS_CV_${cleanRole}_${cleanCo}`, {
-      targetRole: target?.jobTitle || jobTitle,
-      targetCompany: target?.company || company
+    const activePreset = ATS_CV_PRESETS.find((p) => p.id === activePresetId);
+    void downloadAtsCvPdf(tailored, activePreset?.fileBase, {
+      targetRole,
+      targetCompany,
+      keywords: keywordsUsed
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'PDF export failed.');
     });
   };
 
-  const companyDisplay = target?.company || company;
-  const competencies = tailored?.core_competencies;
-  const hasCompetencyGroups =
-    competencies &&
-    Object.values(competencies).some((arr) => Array.isArray(arr) && arr.length > 0);
+  const companyDisplay = targetCompany;
+  const pdfCv = useMemo(
+    () => (tailored ? compactTailoredCvForPdf(tailored, { keywords: keywordsUsed }) : null),
+    [tailored, keywordsUsed]
+  );
+  const pdfFilename = useMemo(
+    () => (pdfCv ? buildCvPdfFilename(pdfCv, { targetRole, targetCompany }) : null),
+    [pdfCv, targetRole, targetCompany]
+  );
 
-  const profileLinks = useMemo(() => (tailored ? collectProfileLinks(tailored) : []), [tailored]);
+  const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
+  useEffect(() => {
+    setPdfPageCount(null);
+    if (!pdfCv) return;
+    let cancelled = false;
+    buildAtsCvPdfDocument(pdfCv, { keywords: keywordsUsed })
+      .then(({ pageCount }) => {
+        if (!cancelled) setPdfPageCount(pageCount);
+      })
+      .catch(() => {
+        if (!cancelled) setPdfPageCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfCv, keywordsUsed]);
 
   return (
     <div className="min-h-screen bg-[#050505] text-white/90 px-4 sm:px-6 py-10 lg:py-14">
       <div className="max-w-7xl mx-auto space-y-8">
         <header className="space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-green-500/10 border border-green-500/20 text-[10px] font-black uppercase tracking-[0.2em] text-green-400">
-            <Target size={12} /> One-page ATS
+            <Target size={12} /> Impact ATS Resume · Max 2 Pages
           </div>
           <h1 className="text-3xl lg:text-4xl font-black tracking-tight text-white">
             Tailored ATS resume
           </h1>
           <p className="text-white/50 max-w-2xl text-sm leading-relaxed">
             Paste a <span className="text-white/70">job URL</span> (LinkedIn or any public posting) or the description.
-            Scout + Strategist agents analyze the role; your CV, pgvector memory, and trust layer produce a one-page resume in{' '}
+            Scout + Strategist agents analyze the role; your master CV, 12+ real projects, operational metrics, and pgvector memory produce a balanced 1-to-2 page resume in{' '}
             <span className="text-white/70">professional English</span>.
           </p>
         </header>
+
+        <section className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">
+                Ready-to-Send 2026 Market CVs · 4 Core Tracks (Max 2 Pages)
+              </p>
+              <p className="text-xs text-white/60 mt-1">
+                Instant, quota-free ATS resumes curated from your October 2026 metrics and stack. Click a track to preview or download its A4 PDF.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void downloadAllPresetsPdf()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500 text-black font-black uppercase text-[11px] tracking-wider hover:bg-emerald-400 transition-all shrink-0"
+            >
+              <Download size={14} /> Download All 4 PDFs
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {ATS_CV_PRESETS.map((preset) => {
+              const isSelected = activePresetId === preset.id;
+              return (
+                <div
+                  key={preset.id}
+                  className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                    isSelected
+                      ? 'border-emerald-400 bg-emerald-500/15 shadow-lg shadow-emerald-950/40'
+                      : 'border-white/10 bg-black/40 hover:border-white/25'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-bold text-white leading-snug">{preset.shortLabel}</p>
+                    <p className="text-[11px] text-white/55 leading-relaxed">
+                      {preset.targetRoles.slice(0, 3).join(' · ')}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => loadPreset(preset)}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white transition-all"
+                    >
+                      {isSelected ? 'Previewing' : 'Preview CV'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadPresetPdf(preset)}
+                      title={`Download ${preset.fileBase}.pdf`}
+                      className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300 transition-all"
+                    >
+                      <Download size={12} /> PDF
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         <div className="grid lg:grid-cols-[minmax(0,380px)_1fr] gap-8 items-start">
           <div className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.02] p-6 lg:sticky lg:top-6">
@@ -322,8 +419,18 @@ export default function AtsCvPage() {
               className="w-full flex items-center justify-center gap-2 py-4 rounded-full bg-green-500 text-black font-black uppercase text-xs tracking-widest hover:bg-green-400 disabled:opacity-50 transition-all"
             >
               {loading ? <Loader2 className="animate-spin" size={18} /> : <Sparkles size={18} />}
-              {loading ? 'Fetching job & tailoring…' : 'Generate one-page CV'}
+              {loading ? 'Fetching job & tailoring…' : 'Generate Impact ATS CV'}
             </button>
+            <label className="flex items-center gap-2.5 text-xs text-white/70 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={wantCoverLetter}
+                onChange={(e) => setWantCoverLetter(e.target.checked)}
+                className="h-4 w-4 accent-green-500"
+              />
+              Also write a cover letter
+            </label>
+            <TeachMotivationPanel />
           </div>
 
           <div className="rounded-xl border border-slate-200/80 bg-[#fafafa] text-slate-900 shadow-xl min-h-[520px] overflow-hidden">
@@ -428,7 +535,7 @@ export default function AtsCvPage() {
                               Projects ranked for this job
                             </p>
                             <ul className="space-y-2">
-                              {contextInsights.ranked_projects.slice(0, 4).map((p, i) => (
+                              {contextInsights.ranked_projects.slice(0, 6).map((p, i) => (
                                 <li
                                   key={i}
                                   className="text-[11px] rounded-md bg-white/80 border border-slate-100 px-2.5 py-2"
@@ -500,204 +607,71 @@ export default function AtsCvPage() {
                   </section>
                 )}
 
-                <article
-                  className="px-8 sm:px-12 py-9 sm:py-11 max-w-[780px] mx-auto w-full text-[13px] leading-[1.55] bg-white text-slate-800 shadow-sm ring-1 ring-slate-200/80"
-                  aria-label="ATS resume preview"
-                >
-                  <header className="border-b-[2px] border-slate-900 pb-3 mb-5">
-                    <h2 className="text-[26px] font-bold text-slate-900 tracking-tight leading-tight">
-                      {tailored.personal_info?.name}
-                    </h2>
-                    {(tailored.target_headline || tailored.personal_info?.title) && (
-                      <p className="text-sky-800 font-medium text-[15px] mt-1.5">
-                        {cleanAtsCopy(tailored.target_headline || tailored.personal_info?.title || '')}
-                      </p>
-                    )}
-                    <div className="text-[11px] text-slate-500 mt-2.5 space-y-1">
-                      {[tailored.personal_info?.location, tailored.personal_info?.phone].filter(Boolean).length >
-                        0 && (
+                <div className="bg-slate-100/90 border-t border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-slate-200 bg-white">
+                    <div className="text-xs text-slate-600 space-y-1">
+                      <p>Preview matches the PDF layout (A4, left-aligned, ATS-friendly).</p>
+                      {pdfFilename && (
                         <p>
-                          {[tailored.personal_info?.location, tailored.personal_info?.phone]
-                            .filter(Boolean)
-                            .join(' · ')}
+                          {pdfPageCount !== null && (
+                            <span className={pdfPageCount > 2 ? 'font-semibold text-amber-700' : 'text-slate-700'}>
+                              {pdfPageCount} {pdfPageCount === 1 ? 'page' : 'pages'} ·{' '}
+                            </span>
+                          )}
+                          <span className="font-mono text-slate-800">{pdfFilename}</span>
                         </p>
                       )}
-                      {profileLinks.length > 0 && (
-                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          {profileLinks.map((link, i) => (
-                            <span key={link.href} className="inline-flex items-center gap-2">
-                              {i > 0 && <span className="text-slate-400" aria-hidden>·</span>}
-                              <a
-                                href={link.href}
-                                className="text-sky-700 hover:underline font-medium"
-                                target={link.href.startsWith('mailto:') ? undefined : '_blank'}
-                                rel={link.href.startsWith('mailto:') ? undefined : 'noreferrer'}
-                              >
-                                {link.label}
-                              </a>
-                            </span>
-                          ))}
+                      {pdfPageCount !== null && pdfPageCount > 2 && (
+                        <p className="text-amber-700">
+                          Over the 2-page target: regenerate or trim the job description focus before sending.
                         </p>
                       )}
                     </div>
-                  </header>
-
-                  {tailored.summary && (
-                    <section className="mb-7">
-                      <SectionTitle>Professional summary</SectionTitle>
-                      <p className="text-slate-800 leading-[1.65]">
-                        <AtsLinkify text={tailored.summary} />
-                      </p>
-                    </section>
+                    <button
+                      type="button"
+                      onClick={exportSinglePagePdf}
+                      className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 text-white font-semibold text-sm hover:bg-slate-800 shrink-0"
+                    >
+                      <Download size={16} /> Download PDF
+                    </button>
+                  </div>
+                  {pdfCv && (
+                    <AtsCvDocument
+                      cv={pdfCv}
+                      id="ats-cv-document"
+                      className="shadow-sm ring-1 ring-slate-200/80"
+                    />
                   )}
-
-                  {hasCompetencyGroups && competencies && (
-                    <section className="mb-7 space-y-4">
-                      <SectionTitle>Core competencies</SectionTitle>
-                      {Object.entries(competencies).map(([key, items]) => {
-                        if (!Array.isArray(items) || items.length === 0) return null;
-                        return (
-                          <div key={key}>
-                            <p className="text-xs font-semibold text-slate-600 mb-1.5">
-                              {COMPETENCY_LABELS[key] || key.replace(/_/g, ' ')}
-                            </p>
-                            <div className="flex flex-wrap gap-1.5">
-                              {items.map((skill, i) => (
-                                <span
-                                  key={i}
-                                  className="text-xs px-2 py-0.5 rounded-md bg-slate-200/70 text-slate-800"
-                                >
-                                  {cleanAtsCopy(skill)}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </section>
+                  {(tailored.fit_notes || (tailored.keywords_used && tailored.keywords_used.length > 0)) && (
+                    <div className="px-6 py-4 bg-white border-t border-slate-200 text-[11px] text-slate-600 space-y-3 max-w-[210mm] mx-auto">
+                      {tailored.fit_notes && (
+                        <p>
+                          <span className="font-semibold text-slate-700">Tailoring notes: </span>
+                          {cleanAtsCopy(tailored.fit_notes)}
+                        </p>
+                      )}
+                      {tailored.keywords_used && tailored.keywords_used.length > 0 && (
+                        <p>
+                          <span className="font-semibold text-slate-700">ATS keywords: </span>
+                          {tailored.keywords_used.map(cleanAtsCopy).join(', ')}
+                        </p>
+                      )}
+                    </div>
                   )}
-
-                  {tailored.hard_skills && tailored.hard_skills.length > 0 && (
-                    <section className="mb-7">
-                      <SectionTitle>Technical skills</SectionTitle>
-                      <div className="flex flex-wrap gap-1.5">
-                        {tailored.hard_skills.map((skill, i) => (
-                          <span
-                            key={i}
-                            className="text-xs px-2.5 py-1 rounded-full border border-slate-300 bg-white text-slate-800"
-                          >
-                            {cleanAtsCopy(skill)}
-                          </span>
-                        ))}
-                      </div>
-                    </section>
-                  )}
-
-                  {tailored.experience && tailored.experience.length > 0 && (
-                    <section className="mb-7">
-                      <SectionTitle>Professional experience</SectionTitle>
-                      <div className="space-y-6">
-                        {tailored.experience.map((exp, i) => (
-                          <div key={i}>
-                            {exp.role_timeline && exp.role_timeline.length > 0 ? (
-                              <>
-                                <div className="flex flex-wrap justify-between gap-2 items-baseline">
-                                  <p className="font-bold text-slate-900">{cleanAtsCopy(exp.company)}</p>
-                                  <p className="text-xs text-slate-500 shrink-0">{formatAtsPeriod(exp.period)}</p>
-                                </div>
-                                <div className="space-y-1 mb-2 mt-1">
-                                  {exp.role_timeline.map((rt, k) => (
-                                    <p key={k} className="text-sm text-slate-700">
-                                      <span className="text-xs text-slate-500">{formatAtsPeriod(rt.period)}</span>
-                                      <span className="mx-2 text-slate-400">·</span>
-                                      <span className="font-medium">{cleanAtsCopy(rt.role)}</span>
-                                    </p>
-                                  ))}
-                                </div>
-                              </>
-                            ) : (
-                              <>
-                                <div className="flex flex-wrap justify-between gap-2 items-baseline">
-                                  <p className="font-bold text-slate-900">{cleanAtsCopy(exp.role)}</p>
-                                  <p className="text-xs text-slate-500 shrink-0">{formatAtsPeriod(exp.period)}</p>
-                                </div>
-                                <p className="text-sm text-slate-600 font-medium mb-2">{cleanAtsCopy(exp.company)}</p>
-                              </>
-                            )}
-                            <ul className="list-disc pl-5 text-slate-800 space-y-1.5 marker:text-slate-400">
-                              {(exp.bullets || []).map((b, j) => (
-                                <li key={j} className="leading-[1.55]">
-                                  <AtsLinkify text={b} />
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  )}
-
-                  {tailored.selected_projects && tailored.selected_projects.length > 0 && (
-                    <section className="mb-7">
-                      <SectionTitle>Selected projects</SectionTitle>
-                      <ul className="space-y-2">
-                        {tailored.selected_projects.map((p, i) => (
-                          <li key={i} className="text-slate-800">
-                            <span className="font-semibold text-slate-900">
-                              <AtsLinkify text={p.name} />
-                            </span>
-                            {p.impact && (
-                              <span className="text-slate-700">
-                                : <AtsLinkify text={p.impact} />
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
-
-                  {((tailored.education && tailored.education.length > 0) ||
-                    (tailored.certifications && tailored.certifications.length > 0)) && (
-                    <section className="mb-7">
-                      <SectionTitle>Education & certifications</SectionTitle>
-                      <ul className="list-none space-y-1.5 text-slate-800">
-                        {(tailored.education || []).map((edu, i) => (
-                          <li key={`e-${i}`}>{formatEdu(edu)}</li>
-                        ))}
-                        {(tailored.certifications || []).map((c, i) => (
-                          <li key={`c-${i}`}>{cleanAtsCopy(c)}</li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
-
-                  {tailored.fit_notes && (
-                    <section className="mb-6 rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Tailoring notes</p>
-                      {cleanAtsCopy(tailored.fit_notes)}
-                    </section>
-                  )}
-
-                  {tailored.keywords_used && tailored.keywords_used.length > 0 && (
-                    <p className="text-[11px] text-slate-500 leading-relaxed border-t border-slate-200 pt-4">
-                      <span className="font-semibold text-slate-600">ATS keywords reflected: </span>
-                      {tailored.keywords_used.map(cleanAtsCopy).join(', ')}
-                    </p>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={exportSinglePagePdf}
-                    className="mt-8 w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-slate-900 text-white font-semibold text-sm hover:bg-slate-800"
-                  >
-                    <Download size={16} /> Download PDF (one page)
-                  </button>
-                </article>
+                </div>
               </div>
             )}
           </div>
         </div>
+
+        {wantCoverLetter && tailored && coverJob?.title && coverJob.company && coverJob.description.length >= 10 && (
+          <CoverLetterPanel
+            job={coverJob}
+            tailoredCv={tailored}
+            personalInfo={tailored.personal_info}
+            scoutNotes={agentTrace.map((line) => line.one_line).join('\n')}
+          />
+        )}
       </div>
     </div>
   );

@@ -92,6 +92,21 @@ async function initVectorEngine() {
             INSERT INTO user_profiles (user_id, knowledge_base)
             VALUES ('master_user', '{}')
             ON CONFLICT (user_id) DO NOTHING;
+            CREATE TABLE IF NOT EXISTS knowledge_pyramid_items (
+              id SERIAL PRIMARY KEY,
+              user_id TEXT NOT NULL DEFAULT 'master_user',
+              label TEXT NOT NULL,
+              label_key TEXT NOT NULL,
+              tier TEXT NOT NULL CHECK (tier IN ('mastered', 'familiar', 'conscious_gap', 'discovered')),
+              source TEXT DEFAULT 'manual',
+              evidence TEXT,
+              times_seen INT DEFAULT 1,
+              job_refs JSONB DEFAULT '[]'::jsonb,
+              user_confirmed BOOLEAN DEFAULT FALSE,
+              created_at TIMESTAMP DEFAULT NOW(),
+              updated_at TIMESTAMP DEFAULT NOW(),
+              UNIQUE (user_id, label_key)
+            );
         `);
         client.release();
         console.log('[DB] PostgreSQL local (pgvector) connected & schemas verified ✅');
@@ -136,6 +151,26 @@ async function addCandidateMemory(text, source = 'Manual') {
     }
 }
 
+/** Make `source` hold exactly these texts: stale fragments from earlier CV versions are deleted. */
+async function replaceCandidateMemorySource(texts, source) {
+    const chunks = [...new Set((texts || []).flatMap((t) => chunkText(String(t || ''))))];
+    if (!chunks.length) return { removed: 0 };
+    try {
+        const removed = await pool.query(
+            'DELETE FROM candidate_memory WHERE source = $1 AND NOT (content = ANY($2::text[]))',
+            [source, chunks]
+        );
+        if (removed.rowCount) {
+            console.log(`[CANDIDATE MEM] Removed ${removed.rowCount} stale fragments from "${source}".`);
+        }
+        await addCandidateMemory(chunks.join('\n'), source);
+        return { removed: removed.rowCount || 0 };
+    } catch (err) {
+        console.warn('[CANDIDATE MEM] Source replace failed:', err.message);
+        return { removed: 0 };
+    }
+}
+
 // ── MARKET MEMORY: "what the market wants" ───────────────────
 // Stores job descriptions, company intel — about the job market with dense vectors
 async function addMarketMemory(text, source = 'Job Import') {
@@ -168,19 +203,71 @@ async function addInformation(text, source = 'Manual') {
     return addCandidateMemory(text, source);
 }
 
+function candidateSourceKey(name) {
+    return String(name || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+}
+
+// CV-derived fragments ("CV Auto-Seed: <name>", "CV Upload: <file>") belong to whoever is named in the
+// source; other candidates' or placeholder CVs must never be retrieved as evidence for this candidate.
+const OWN_SOURCE_SQL = `(
+    candidate_memory.source IS NULL
+    OR $OWN = ''
+    OR NOT (candidate_memory.source LIKE 'CV Auto-Seed:%' OR candidate_memory.source LIKE 'CV Upload:%')
+    OR position($OWN in regexp_replace(lower(candidate_memory.source), '[^a-z0-9]', '', 'g')) > 0
+)`;
+
 // ── SEARCH: semantic similarity via pgvector ─────────────────
 // Returns candidate memory fragments most relevant to a query using cosine distance
-async function searchCandidateMemory(query, limit = 8) {
+function defaultCandidateName() {
+    try {
+        const cvPath = require('path').join(__dirname, 'user_cv.json');
+        return JSON.parse(require('fs').readFileSync(cvPath, 'utf8'))?.personal_info?.name || '';
+    } catch {
+        return '';
+    }
+}
+
+function memorySearchFilters(options = {}) {
+    const ownKey = candidateSourceKey(options.candidateName ?? defaultCandidateName());
+    const clauses = [OWN_SOURCE_SQL.replace(/\$OWN/g, '$OWN')];
+    const params = [];
+    let paramIdx = 4;
+    const prefix = options.sourcePrefix ? String(options.sourcePrefix) : '';
+    const excludes = Array.isArray(options.excludeSourcePrefixes)
+        ? options.excludeSourcePrefixes
+        : options.excludeSourcePrefix
+          ? [options.excludeSourcePrefix]
+          : [];
+    if (prefix) {
+        clauses.push(`source LIKE $${paramIdx}`);
+        params.push(`${prefix}%`);
+        paramIdx++;
+    }
+    for (const ex of excludes) {
+        if (!ex) continue;
+        clauses.push(`NOT (source LIKE $${paramIdx})`);
+        params.push(`${ex}%`);
+        paramIdx++;
+    }
+    return { whereSql: clauses.join(' AND '), ownKey, extraParams: params };
+}
+
+async function searchCandidateMemory(query, limit = 8, options = {}) {
+    const { whereSql, ownKey, extraParams } = memorySearchFilters(options);
     try {
         const vec = await generateEmbedding(query);
         if (vec) {
             const result = await pool.query(
                 `SELECT content, source, 1 - (embedding <=> $1) AS similarity
                  FROM candidate_memory
-                 WHERE embedding IS NOT NULL
+                 WHERE embedding IS NOT NULL AND ${whereSql.replace(/\$OWN/g, '$3')}
                  ORDER BY embedding <=> $1 ASC
                  LIMIT $2`,
-                [vec, limit]
+                [vec, limit, ownKey, ...extraParams]
             );
             return result.rows.map(r => ({ text: r.content, source: r.source, similarity: Number(r.similarity) }));
         }
@@ -188,9 +275,10 @@ async function searchCandidateMemory(query, limit = 8) {
         const result = await pool.query(
             `SELECT content, source
              FROM candidate_memory
+             WHERE ${whereSql.replace(/\$OWN/g, '$3')}
              ORDER BY SIMILARITY(content, $1) DESC
              LIMIT $2`,
-            [query, limit]
+            [query, limit, ownKey, ...extraParams]
         );
         return result.rows.map(r => ({ text: r.content, source: r.source, similarity: 1 }));
     } catch (err) {
@@ -222,8 +310,8 @@ async function searchMarketMemory(query, limit = 5) {
 }
 
 // ── Legacy alias: searchMemory → candidate memory ────────────
-async function searchMemory(query, limit = 5) {
-    return searchCandidateMemory(query, limit);
+async function searchMemory(query, limit = 5, options = {}) {
+    return searchCandidateMemory(query, limit, options);
 }
 
 // ── WINNING PITCH LEARNING FLYWHEEL ───────────────────────────
@@ -248,6 +336,52 @@ async function saveWinningPitch(pitchText, jobTitle, company) {
         }
     } catch (err) {
         console.warn('[NEURAL FLYWHEEL WARNING]', err.message);
+    }
+}
+
+// Approved cover letters are stored whole (not chunked) so they can serve as tone references.
+const APPROVED_LETTER_PREFIX = 'Approved Cover Letter:';
+
+async function saveApprovedCoverLetter(letterText, jobTitle, company) {
+    if (!letterText || letterText.length < 200) return false;
+    const source = `${APPROVED_LETTER_PREFIX} ${jobTitle} @ ${company}`;
+    try {
+        await pool.query('DELETE FROM candidate_memory WHERE source = $1', [source]);
+        const vec = await generateEmbedding(letterText.substring(0, 2000));
+        if (vec) {
+            await pool.query('INSERT INTO candidate_memory (content, source, embedding) VALUES ($1, $2, $3)', [
+                letterText,
+                source,
+                vec
+            ]);
+        } else {
+            await pool.query('INSERT INTO candidate_memory (content, source) VALUES ($1, $2)', [letterText, source]);
+        }
+        return true;
+    } catch (err) {
+        console.warn('[COVER LETTER] Save approved letter failed:', err.message);
+        return false;
+    }
+}
+
+async function searchApprovedCoverLetters(query, limit = 2) {
+    try {
+        const vec = await generateEmbedding(query);
+        const result = vec
+            ? await pool.query(
+                  `SELECT content FROM candidate_memory
+                   WHERE source LIKE $1 AND embedding IS NOT NULL
+                   ORDER BY embedding <=> $2 ASC LIMIT $3`,
+                  [`${APPROVED_LETTER_PREFIX}%`, vec, limit]
+              )
+            : await pool.query(
+                  `SELECT content FROM candidate_memory WHERE source LIKE $1 ORDER BY id DESC LIMIT $2`,
+                  [`${APPROVED_LETTER_PREFIX}%`, limit]
+              );
+        return result.rows.map((r) => r.content);
+    } catch (err) {
+        console.warn('[COVER LETTER] Approved letter search failed:', err.message);
+        return [];
     }
 }
 
@@ -407,8 +541,12 @@ module.exports = {
     backfillEmbeddings,
     addInformation,          // legacy — writes to candidate_memory
     addCandidateMemory,      // "who I am" — CV, skills, experience
+    replaceCandidateMemorySource, // re-seed a source without keeping stale CV versions
+    candidateSourceKey,
     addMarketMemory,         // "what market wants" — job descriptions
     saveWinningPitch,        // self-improving flywheel — stores approved pitches
+    saveApprovedCoverLetter,
+    searchApprovedCoverLetters,
     recordPitchOutcome,      // closed-loop telemetry feedback
     searchMemory,            // legacy alias
     searchCandidateMemory,   // semantic search of candidate fragments

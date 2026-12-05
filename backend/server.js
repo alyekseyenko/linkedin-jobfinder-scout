@@ -6,7 +6,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-require('dotenv').config();
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 // Enterprise Domain Services
 const mcpService = require('./services/mcp_service');
@@ -28,6 +28,9 @@ const { router: autopilotRoutes, startAutopilotDaemon, stopAutopilotDaemon } = r
 const visionRoutes = require('./routes/vision_routes');
 const docsRoutes = require('./routes/docs_routes');
 const marketRoutes = require('./routes/market_routes');
+const coverLetterRoutes = require('./routes/cover_letter_routes');
+const portfolioArchiveRoutes = require('./routes/portfolio_archive_routes');
+const knowledgePyramidRoutes = require('./routes/knowledge_pyramid_routes');
 
 const app = express();
 
@@ -78,6 +81,9 @@ app.use(docsRoutes);
 app.use(systemRoutes);
 app.use(aiBridgeRoutes);
 app.use(profileRoutes);
+app.use(coverLetterRoutes);
+app.use(portfolioArchiveRoutes);
+app.use(knowledgePyramidRoutes);
 app.use(jobRoutes);
 app.use(autopilotRoutes);
 app.use(visionRoutes);
@@ -108,6 +114,12 @@ async function bootstrap() {
     mcpService.startLinkedInMCP();
     await knowledgeService.bootstrapKnowledgeBase();
     await knowledgeService.seedCvIntoMemory();
+    try {
+        const knowledgePyramidService = require('./services/knowledge_pyramid_service');
+        await knowledgePyramidService.syncFromProfile();
+    } catch (e) {
+        loggerService.warn('pyramid', `Initial sync skipped: ${e.message}`);
+    }
     startAutopilotDaemon(15);
 
     return new Promise((resolve) => {

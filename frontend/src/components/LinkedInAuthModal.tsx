@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ShieldCheck, 
@@ -28,60 +28,90 @@ export const LinkedInAuthModal: React.FC<LinkedInAuthModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
-  const [isBrowserLoggingIn, setIsBrowserLoggingIn] = useState(false);
+  const [companionOnline, setCompanionOnline] = useState<boolean | null>(null);
+  const [capturing, setCapturing] = useState(false);
 
-  const fetchStatus = async () => {
+  const fetchStatus = async (silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const data = await mcpService.getLinkedInAuthStatus();
       setAuthStatus(data);
+      if (data.companionOnline != null) setCompanionOnline(data.companionOnline);
       if (onStatusChange) onStatusChange(data.connected);
+      return data;
     } catch (e: any) {
-      setFeedback({ type: 'error', text: 'Não foi possível obter o estado da sessão.' });
+      if (!silent) setFeedback({ type: 'error', text: 'Não foi possível obter o estado da sessão.' });
+      return null;
+    } finally {
+      if (!silent) setIsLoading(false);
+    }
+  };
+
+  const handleOneClickCapture = async () => {
+    try {
+      setCapturing(true);
+      setFeedback({
+        type: 'info',
+        text: 'Login automático (credenciais no .env) ou Chrome manual — a capturar li_at…'
+      });
+      const res = await mcpService.triggerDesktopLogin();
+      setFeedback({ type: 'info', text: res.message || 'Chrome aberto. Faz login — a capturar li_at…' });
+
+      for (let i = 0; i < 120; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const data = await fetchStatus(true);
+        if (data?.connected) {
+          setFeedback({ type: 'success', text: 'Sessão capturada e gravada no vault / .env / cookies.json.' });
+          setCapturing(false);
+          return;
+        }
+      }
+      setFeedback({
+        type: 'error',
+        text: 'Ainda sem cookie. Confirma o login no Chrome ou cola o li_at abaixo.'
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha no login automático';
+      setFeedback({ type: 'error', text: msg });
+      setCompanionOnline(false);
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const handleNeuralHandshake = async () => {
+    try {
+      setIsLoading(true);
+      setFeedback({ type: 'info', text: 'A revalidar a sessão já guardada no motor MCP…' });
+      const res = await mcpService.triggerNeuralHandshake();
+      await fetchStatus();
+      setFeedback({
+        type: res.success ? 'success' : 'error',
+        text: res.message || (res.success ? 'Motor LinkedIn respondeu.' : 'Handshake falhou.')
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro no handshake';
+      setFeedback({ type: 'error', text: msg });
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleLaunchBrowserLogin = () => {
-    setIsBrowserLoggingIn(true);
-    setFeedback({ 
-      type: 'info', 
-      text: '🌐 Opening LinkedIn in a new tab... Log in and paste your li_at token below to sync!' 
-    });
-
-    // Abrir o LinkedIn diretamente numa nova TAB do mesmo navegador onde o utilizador já está
-    window.open('https://www.linkedin.com/login', '_blank', 'noopener,noreferrer');
-
-    // Polling de verificação de sessão
-    let attempts = 0;
-    const pollTimer = setInterval(async () => {
-      attempts++;
-      try {
-        const data = await mcpService.getLinkedInAuthStatus();
-        if (data.connected) {
-          clearInterval(pollTimer);
-          setIsBrowserLoggingIn(false);
-          setAuthStatus(data);
-          if (onStatusChange) onStatusChange(true);
-          setFeedback({ type: 'success', text: '🎉 Success! LinkedIn account verified and linked.' });
-        }
-      } catch (_) {}
-
-      if (attempts > 120) {
-        clearInterval(pollTimer);
-        setIsBrowserLoggingIn(false);
-      }
-    }, 1500);
-  };
+  const refreshCompanion = useCallback(async () => {
+    const online = await mcpService.getDesktopCompanionStatus();
+    setCompanionOnline(online);
+    return online;
+  }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchStatus();
-      setFeedback(null);
-      setTokenInput('');
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    fetchStatus();
+    setFeedback(null);
+    setTokenInput('');
+    refreshCompanion();
+    const poll = setInterval(refreshCompanion, 4000);
+    return () => clearInterval(poll);
+  }, [isOpen, refreshCompanion]);
 
   const handleSaveToken = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,51 +241,81 @@ export const LinkedInAuthModal: React.FC<LinkedInAuthModalProps> = ({
               </div>
             </div>
 
-            {/* Option 1: Chrome / Desktop Window (1-Click) */}
             <div className="p-5 rounded-2xl bg-gradient-to-br from-cyan-950/30 to-blue-950/20 border border-cyan-500/30 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5 text-cyan-400">
                   <Chrome size={18} />
-                  <h3 className="text-sm font-bold uppercase tracking-wider">Option 1: Open LinkedIn in Browser</h3>
+                  <h3 className="text-sm font-bold uppercase tracking-wider">1 clique — capturar li_at</h3>
                 </div>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold uppercase border border-cyan-500/30">
-                  Direct
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase border ${
+                  companionOnline
+                    ? 'bg-green-500/20 text-green-300 border-green-500/30'
+                    : 'bg-amber-500/20 text-amber-200 border-amber-500/30'
+                }`}>
+                  {companionOnline ? 'Agente local ON' : 'Agente local OFF'}
                 </span>
               </div>
-              <p className="text-xs text-white/70 leading-relaxed">
-                Click below to open <strong>LinkedIn in a new tab</strong> in your current browser. Log in, then paste your session cookie in the secure vault below.
+              <p className="text-[10px] text-white/35 leading-relaxed">
+                O Docker já corre o backend e o scraper headless. O agente na porta 3009 é só para abrir{' '}
+                <strong className="text-white/50">Chrome no Windows</strong> e capturar o cookie — não vai para dentro do
+                container.
               </p>
-              
-              <button
-                type="button"
-                onClick={handleLaunchBrowserLogin}
-                disabled={isBrowserLoggingIn || isLoading}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(6,182,212,0.4)] cursor-pointer disabled:opacity-50"
-              >
-                {isBrowserLoggingIn ? (
+              {isConnected && companionOnline === false && (
+                <p className="text-xs text-green-300/90 border border-green-500/25 rounded-xl px-3 py-2 leading-relaxed">
+                  Sessão <strong>já ativa</strong> no vault — podes pesquisar vagas. O agente local só é preciso para{' '}
+                  <strong>renovar</strong> o cookie com 1 clique (sem colar li_at).
+                </p>
+              )}
+              {companionOnline && (
+                <p className="text-xs text-cyan-300/90 border border-cyan-500/25 rounded-xl px-3 py-2">
+                  Agente local ativo (porta 3009). Se viste <code className="text-white/60">EADDRINUSE</code> no terminal,
+                  é porque já estava a correr — está OK.
+                </p>
+              )}
+              <p className="text-xs text-white/70 leading-relaxed">
+                Abre o Chrome, faz login no LinkedIn e o sistema <strong>copia o cookie sozinho</strong> para o vault, env e
+                cookies.json.
+                {companionOnline === false && !isConnected && (
                   <>
-                    <RefreshCw size={15} className="animate-spin text-black" />
-                    <span>Verifying LinkedIn session...</span>
-                  </>
-                ) : (
-                  <>
-                    <Chrome size={16} />
-                    <span>Open LinkedIn in New Tab</span>
+                    {' '}
+                    Primeiro, no PC abre um terminal na pasta <code className="text-cyan-300">backend</code> e corre{' '}
+                    <code className="text-cyan-300">npm run companion</code> — deixa essa janela aberta.
                   </>
                 )}
+                {companionOnline === false && isConnected && (
+                  <>
+                    {' '}
+                    Para «Atualizar sessão (1 clique)»: <code className="text-cyan-300">npm run companion</code> na pasta{' '}
+                    <code className="text-cyan-300">backend</code> (ou duplo-clique em{' '}
+                    <code className="text-cyan-300">start-companion.bat</code>).
+                  </>
+                )}
+              </p>
+
+              <button
+                type="button"
+                onClick={handleOneClickCapture}
+                disabled={isLoading || capturing || companionOnline === false}
+                title={
+                  companionOnline === false
+                    ? 'Inicia o agente local (npm run companion) e este botão ativa.'
+                    : undefined
+                }
+                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(6,182,212,0.4)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {capturing ? <RefreshCw size={15} className="animate-spin text-black" /> : <Chrome size={16} />}
+                <span>{capturing ? 'À espera do login no Chrome…' : isConnected ? 'Atualizar sessão (1 clique)' : 'Ligar LinkedIn (1 clique)'}</span>
               </button>
 
-              <div className="flex items-center justify-between text-[11px] text-white/40 pt-1">
-                <span>Opens directly in your current browser window.</span>
-                <button
-                  type="button"
-                  onClick={fetchStatus}
-                  className="hover:text-cyan-300 transition-colors flex items-center gap-1 cursor-pointer"
-                >
-                  <RefreshCw size={11} className={isLoading ? 'animate-spin' : ''} />
-                  Check Session
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleNeuralHandshake}
+                disabled={isLoading || capturing || !isConnected}
+                className="w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 text-xs font-bold transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
+                Revalidar sessão já guardada (MCP)
+              </button>
             </div>
 
             {/* Option 2: li_at Cookie Input */}

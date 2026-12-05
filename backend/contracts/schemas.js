@@ -168,7 +168,45 @@ const IngestLessonSchema = z.object({
     kind: z.enum(['project_notes', 'preferences', 'screening']).optional().default('project_notes')
 });
 
+const CoverLetterJobSchema = z.object({
+    jobTitle: z.string().trim().min(2).max(200),
+    company: z.string().trim().min(1).max(200),
+    jobDescription: z.string().trim().min(10).max(50000),
+    jobUrl: z.string().max(2000).optional()
+});
+
+const CoverLetterBriefSchema = CoverLetterJobSchema.extend({
+    scoutNotes: z.string().max(4000).optional()
+});
+
+const CoverLetterGenerateSchema = CoverLetterJobSchema.extend({
+    brief: z.object({
+        attraction: z.string().max(2000).default(''),
+        method_fit: z.string().max(2000).default(''),
+        first_90_days: z.string().max(2000).default('')
+    }),
+    tailoredCv: z.record(z.string(), z.any()).optional(),
+    format: z.enum(['standard', 'compact']).optional(),
+    length: z.enum(['both', 'full', 'short']).optional(),
+    language: z.enum(['en', 'pt-PT']).optional(),
+    hiringManager: z.string().trim().max(120).optional()
+});
+
+const CoverLetterLearnSchema = z.object({
+    text: z.string().trim().min(5).max(20000)
+});
+
+const CoverLetterApproveSchema = z.object({
+    jobTitle: z.string().trim().min(2).max(200),
+    company: z.string().trim().min(1).max(200),
+    text: z.string().trim().min(200).max(10000)
+});
+
 module.exports = {
+    CoverLetterBriefSchema,
+    CoverLetterGenerateSchema,
+    CoverLetterLearnSchema,
+    CoverLetterApproveSchema,
     JobImportSchema,
     AutopilotConfigSchema,
     CookieConfigSchema,

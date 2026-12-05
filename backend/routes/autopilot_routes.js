@@ -15,6 +15,8 @@ const cacheService = require('../services/cache_service');
 const vectorEngine = require('../vector_engine');
 const { validateBody } = require('../middleware/validation');
 const { AutopilotConfigSchema } = require('../contracts/schemas');
+const { MIN_MATCH_SCORE } = require('../services/match_threshold');
+const { persistScannedJob } = require('../services/job_persist_service');
 
 let autopilotInterval = null;
 
@@ -139,18 +141,27 @@ async function runMasterAutopilotHunt() {
                         analysis = jobService.calculateMatchAnalysis(description, extractedTitle, userReqs);
                     }
 
-                    if (analysis.score >= 40) {
+                    const { status, score } = await persistScannedJob({
+                        jobId,
+                        finalTitle: extractedTitle,
+                        finalCompany: extractedCompany,
+                        location: detailData?.location || huntLocation,
+                        description,
+                        analysis: {
+                            score: analysis.score,
+                            matched: analysis.matched || [],
+                            missing: analysis.missing || []
+                        },
+                        url: `https://www.linkedin.com/jobs/view/${jobId}`,
+                        source: 'autopilot',
+                        pyramidSource: 'autopilot'
+                    });
 
-                        await vectorEngine.dbQuery(
-                            `INSERT INTO jobs (linkedin_id, title, company, location, description, match_score, status, url, updated_at)
-                             VALUES ($1, $2, $3, $4, $5, $6, 'discovered', $7, NOW())
-                             ON CONFLICT (linkedin_id) DO UPDATE SET
-                               match_score = EXCLUDED.match_score, status = 'discovered', updated_at = NOW()`,
-                            [jobId, extractedTitle, extractedCompany, detailData.location || huntLocation, description, analysis.score, `https://www.linkedin.com/jobs/view/${jobId}`]
-                        ).catch(() => null);
-
+                    if (status === 'discovered' || score >= MIN_MATCH_SCORE) {
                         newJobsCount++;
-                        console.log(`[AUTOPILOT] ✅ High-DNA Match persisted: "${extractedTitle}" (${analysis.score}%)`);
+                        console.log(`[AUTOPILOT] ✅ Persisted: "${extractedTitle}" (${score}%)`);
+                    } else {
+                        console.log(`[AUTOPILOT] 📋 Scanned (CRM): "${extractedTitle}" (${score}%)`);
                     }
                 } catch (e) {
                     console.error(`[AUTOPILOT] Detail fetch failed for ${jobId}:`, e.message);
@@ -204,6 +215,7 @@ router.get('/api/autopilot/status', (req, res) => {
 
     res.json({
         enabled: ap.enabled || false,
+        minMatchScore: MIN_MATCH_SCORE,
         dailyLimit: ap.dailyLimit || 3,
         intervalHours: ap.intervalHours || 6,
         maxPages: ap.maxPages || 1,

@@ -183,9 +183,36 @@ async function groqChatCompletion(model, prompt, systemPrompt, isJson) {
     }
 }
 
-async function getCombinedAICompletion(prompt, systemPrompt, isJson = false) {
-    // LAYER 1–2: Groq (rotate keys, then try current + legacy model IDs)
-    if (hasGroqApiKeys()) {
+async function getCombinedAICompletion(prompt, systemPrompt, isJson = false, options = {}) {
+    const preferGemini = Boolean(options.preferGemini);
+    const preferGroq = Boolean(options.preferGroq);
+    const geminiOnly = Boolean(options.geminiOnly);
+    const groqOnly = Boolean(options.groqOnly);
+
+    const tryGemini = async () => {
+        if (!genAI) return null;
+        for (const modelName of getGeminiModelCandidates()) {
+            try {
+                console.log(`[AI SERVICE] Attempting Gemini (${modelName})...`);
+                const activeModel = genAI.getGenerativeModel({ model: modelName });
+                const fullPrompt = `System Context: ${systemPrompt}\n\nUser Request: ${prompt}`;
+                const result = await activeModel.generateContent(fullPrompt);
+                const response = await result.response;
+                const text = response.text();
+                if (isJson) {
+                    const jsonMatch = text.match(/\{[\s\S]*\}/);
+                    return jsonMatch ? jsonMatch[0] : text;
+                }
+                return text;
+            } catch (e) {
+                console.warn(`[AI SERVICE] Gemini fail (${modelName}):`, e.message);
+            }
+        }
+        return null;
+    };
+
+    const tryGroq = async () => {
+        if (!hasGroqApiKeys()) return null;
         for (const model of getGroqModelCandidates()) {
             try {
                 console.log(`[AI SERVICE] Groq attempt: ${model} (key pool)...`);
@@ -194,7 +221,28 @@ async function getCombinedAICompletion(prompt, systemPrompt, isJson = false) {
                 console.warn(`[AI SERVICE] Groq fail (${model}):`, e.message);
             }
         }
+        return null;
+    };
+
+    if (geminiOnly) {
+        const geminiResult = await tryGemini();
+        if (geminiResult) return geminiResult;
+        throw new Error('Gemini-only completion failed (no key, quota, or model error).');
     }
+
+    if (groqOnly) {
+        const groqResult = await tryGroq();
+        if (groqResult) return groqResult;
+        throw new Error('Groq-only completion failed (no keys or rate limit).');
+    }
+
+    if (preferGemini) {
+        const geminiResult = await tryGemini();
+        if (geminiResult) return geminiResult;
+    }
+
+    const groqResult = await tryGroq();
+    if (groqResult) return groqResult;
 
     // LAYER 3: Cohere Command R
     if (cohere) {
@@ -211,26 +259,13 @@ async function getCombinedAICompletion(prompt, systemPrompt, isJson = false) {
         }
     }
 
-    // LAYER 4: Google Gemini
-    if (genAI) {
-        for (const modelName of getGeminiModelCandidates()) {
-            try {
-                console.log(`[AI SERVICE] L4: Attempting Gemini (${modelName})...`);
-                const activeModel = genAI.getGenerativeModel({ model: modelName });
-                const fullPrompt = `System Context: ${systemPrompt}\n\nUser Request: ${prompt}`;
-                const result = await activeModel.generateContent(fullPrompt);
-                const response = await result.response;
-                let text = response.text();
-
-                if (isJson) {
-                    const jsonMatch = text.match(/\{[\s\S]*\}/);
-                    return jsonMatch ? jsonMatch[0] : text;
-                }
-                return text;
-            } catch (e) {
-                console.warn(`[AI SERVICE] L4 Fail (${modelName}):`, e.message);
-            }
-        }
+    // LAYER 4: Google Gemini (fallback when Groq path did not return)
+    if (!preferGemini && !preferGroq) {
+        const geminiResult = await tryGemini();
+        if (geminiResult) return geminiResult;
+    } else if (preferGroq) {
+        const geminiResult = await tryGemini();
+        if (geminiResult) return geminiResult;
     }
 
     const ollamaText = await tryOllamaCompletion(prompt, systemPrompt, isJson);

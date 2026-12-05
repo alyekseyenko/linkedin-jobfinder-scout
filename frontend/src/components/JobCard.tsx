@@ -55,6 +55,20 @@ interface JobCardProps {
 type Tab = 'mission' | 'intelligence' | 'operation' | 'cv';
 
 export default function JobCard({ job, userSkills = [], onClose, onDelete, onAccept, onReject, onUpdateBudget }: JobCardProps) {
+  const rawPack = job.deep_intelligence_pack;
+  const pack =
+    typeof rawPack === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(rawPack);
+          } catch {
+            return {};
+          }
+        })()
+      : rawPack && typeof rawPack === 'object'
+        ? rawPack
+        : {};
+
   const [activeTab, setActiveTab] = useState<Tab>('mission');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [tailoredCV, setTailoredCV] = useState<any>(
@@ -62,8 +76,7 @@ export default function JobCard({ job, userSkills = [], onClose, onDelete, onAcc
   );
   const [isAdaptingCV, setIsAdaptingCV] = useState(false);
   const [isAutoFillOpen, setIsAutoFillOpen] = useState(false);
-  
-  const pack = job.deep_intelligence_pack || {};
+
   const [isFromCache, setIsFromCache] = useState(pack.fromCache || false);
   const { playScan } = useDragSound();
 

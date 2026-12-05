@@ -1,0 +1,10 @@
+{
+  "id": "revops_hubspot",
+  "source": "reconstructed",
+  "note": "Rebuilt from the HubSpot RevOps posting discussed in chat (the original text was not stored). Paste the full posting into description when you have it.",
+  "language": "en",
+  "title": "RevOps Engineer (HubSpot)",
+  "company": "Northwind CRM",
+  "url": "",
+  "description": "What You'll Do\n- Own our HubSpot portal end to end: objects, properties, pipelines and lifecycle stages for the DACH Sales, renewal and upsell pipelines.\n- Architect HubSpot workflows and deal logic, for example creating a deal when a lead reaches the Qualified stage without duplicating deals that already exist for the same company.\n- Keep data integrity high: deduplication of companies and contacts, associations between leads, companies and contacts, and reliable reporting for sales leadership.\n- Build automations and integrations with n8n, Make.com or custom code using the HubSpot API and webhooks.\n- Design how the SDR team works its monthly set of target companies, and decide where qualification lives in the CRM.\n- Work client-facing with Account Executives, SDRs and marketing to turn requests into simple, documented processes.\n\nWhat You Bring\n- Hands-on experience administering HubSpot or a similar CRM (Salesforce, Pipedrive) in a B2B sales team.\n- Strong understanding of pipelines, lead routing and lead scoring, and of the trade-offs between leads and deals.\n- Experience with workflow automation tools and APIs.\n- Clear written and spoken English; German is a plus.\n\nWe offer a remote-friendly team, learning budget and a hybrid office."
+}

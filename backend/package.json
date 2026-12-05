@@ -9,7 +9,11 @@
     "test": "node --test test/**/*.test.js",
     "autofill:desktop": "node scripts/run_autofill_desktop.js",
     "login:linkedin": "node scripts/login_linkedin.js",
-    "ingest:repo": "node scripts/ingest_local_repo.js"
+    "companion": "node scripts/desktop_companion.js",
+    "companion:watch": "node scripts/companion_watchdog.js",
+    "ingest:repo": "node scripts/ingest_local_repo.js",
+    "eval:cover-letter": "node scripts/eval_cover_letter.js",
+    "publish-public-cv": "node scripts/publish-public-cv.js"
   },
   "dependencies": {
     "@browserbasehq/stagehand": "^3.3.0",

@@ -7,6 +7,7 @@ const router = express.Router();
 const aiEngineClient = require('../services/ai_engine_client');
 const vectorEngine = require('../vector_engine');
 const { buildCandidateDigest } = require('../services/cv_digest_service');
+const knowledgePyramidService = require('../services/knowledge_pyramid_service');
 
 // 0. Real-time Streaming SSE for AI Analysis (Staff Wow Factor)
 router.get('/api/ai/analyze/stream', async (req, res) => {
@@ -123,6 +124,16 @@ router.post('/api/crew/analyze', async (req, res) => {
         } catch (e) {
             console.warn('[PERSISTENCE WARNING] Failed to save analysis to DB:', e.message);
         }
+
+        knowledgePyramidService
+            .ingestJobFit({
+                matched: analysisResult.matched_skills || [],
+                gaps: analysisResult.skills_gaps || [],
+                jobTitle: job.title,
+                company: job.company,
+                source: 'crew_analyze'
+            })
+            .catch(() => {});
 
         res.json(analysisResult);
     } catch (error) {

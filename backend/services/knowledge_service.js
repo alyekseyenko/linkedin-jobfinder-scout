@@ -19,7 +19,7 @@ const KB_PATH = path.join(__dirname, '..', 'knowledge_base.json');
 // Expanded Master Dictionary for Job Analysis (Elite 2026 Hard + Soft Pillars)
 const MASTER_DICTIONARY = [
     // --- Hard Skills ---
-    'n8n', 'Python', 'AI', 'Artificial Intelligence', 'Agentic Workflows', 'LangChain',
+    'n8n', 'Make.com', 'Metabase', 'Zapier', 'Python', 'AI', 'Artificial Intelligence', 'Agentic Workflows', 'LangChain',
     'React', 'Node.js', 'Typescript', 'Scrum Master', 'Agile', 'AEO', 'SEO',
     'Strategic Branding', 'UI/UX', 'Cloud', 'Docker', '3D', 'Three.js',
     'Full-stack', 'Automation', 'FastAPI', 'AWS', 'GCP', 'Kubernetes',
@@ -70,7 +70,17 @@ const SKILL_SYNONYMS = {
     'figma': ['figma design', 'ui design', 'prototyping', 'design systems'],
     'slack': ['slack workspace', 'slack notifications', 'team collaboration'],
     'rag': ['vector database', 'embeddings', 'pinecode', 'chromadb'],
-    'storytelling': ['communication', 'evangelism', 'advocacy', 'public speaking', 'content creation']
+    'storytelling': ['communication', 'evangelism', 'advocacy', 'public speaking', 'content creation'],
+    'make.com': ['make', 'integromat', 'n8n', 'zapier', 'zoho flow', 'workflow automation', 'low-code automation'],
+    'n8n': ['make.com', 'make', 'integromat', 'zapier', 'workflow automation', 'low-code automation'],
+    'zapier': ['make.com', 'n8n', 'integromat', 'workflow automation'],
+    'metabase': ['business intelligence', 'bi', 'looker', 'data visualization', 'analytics dashboard'],
+    'hubspot': ['crm', 'salesforce', 'pipedrive', 'zoho crm', 'zoho bigin', 'twenty crm', 'customer relationship management', 'revops'],
+    'salesforce': ['crm', 'hubspot', 'pipedrive', 'zoho', 'bigin', 'twenty crm'],
+    'twenty crm': ['crm', 'hubspot', 'bigin', 'zoho', 'customer data', 'graphql crm'],
+    'zoho bigin': ['crm', 'zoho crm', 'hubspot', 'pipedrive', 'salesforce'],
+    'pipedrive': ['crm', 'hubspot', 'salesforce', 'zoho'],
+    'crm': ['hubspot', 'salesforce', 'pipedrive', 'zoho', 'bigin', 'twenty crm', 'twenty', 'customer relationship']
 };
 
 // Internal in-memory Knowledge Base singleton
@@ -368,13 +378,7 @@ async function seedCvIntoMemory() {
 
     console.log(`[CV SEED] 🧬 Auto-seeding ${chunks.length} knowledge fragments from user_cv.json...`);
 
-    for (const chunk of chunks) {
-        try {
-            await vectorEngine.addInformation(chunk, `CV Auto-Seed: ${name}`);
-        } catch (e) {
-            console.warn('[CV SEED] Chunk failed:', e.message);
-        }
-    }
+    await vectorEngine.replaceCandidateMemorySource(chunks, `CV Auto-Seed: ${name}`);
 
     console.log(`[CV SEED] ✅ Neural memory seeded with ${name}'s professional DNA. System is ready to match jobs.`);
 }
@@ -500,6 +504,9 @@ function formatProjectMemory(project) {
         outcomes.length ? `RESULT: ${outcomes.join('; ')}` : '',
         Array.isArray(project.modules) && project.modules.length
             ? `MODULES: ${project.modules.join('; ')}`
+            : '',
+        Array.isArray(project.related_patterns) && project.related_patterns.length
+            ? `RELATED_PATTERNS: ${project.related_patterns.join('; ')}`
             : '',
         Array.isArray(project.websites) && project.websites.length
             ? `WEBSITES: ${project.websites.map(w => `${w.url || w.label} (${w.stack || w.label || ''})`).join('; ')}`

@@ -14,15 +14,22 @@ import {
   Edit3,
   Save,
   X,
-  BookOpen
+  BookOpen,
+  Eye
 } from 'lucide-react';
 import { mcpService } from '../lib/mcp-service';
+import { buildMasterImpactCv } from '../lib/master-cv';
+import { downloadTwoPageMasterPdf, fitCvToTwoPages } from '../lib/ats-pdf-export';
 import ProfileIngestionPanel from './ProfileIngestionPanel';
 
 export default function MyCV() {
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [previewingPdf, setPreviewingPdf] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewPages, setPdfPreviewPages] = useState<number>(2);
 
   // Edit Profile Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -53,6 +60,12 @@ export default function MyCV() {
   useEffect(() => {
     loadNeuralProfile();
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+    };
+  }, [pdfPreviewUrl]);
 
   const openEditModal = () => {
     if (!profile) return;
@@ -99,7 +112,7 @@ export default function MyCV() {
 
   const formatEdu = (edu: any) => typeof edu === 'string' ? edu : `${edu.degree} @ ${edu.institution}${edu.details ? ` (${edu.details})` : ''}`;
 
-  const PRIORITY_RANK: Record<string, number> = { flagship: 0, high: 1, medium: 2, portfolio: 3, low: 99 };
+  const PRIORITY_RANK: Record<string, number> = { flagship: 0, high: 1, medium: 2, portfolio: 3, supporting: 4, low: 99 };
   const sortProjectsForUi = (projects: any[]) =>
     [...projects].sort((a, b) => (PRIORITY_RANK[a.portfolio_priority] ?? 2) - (PRIORITY_RANK[b.portfolio_priority] ?? 2));
 
@@ -115,76 +128,80 @@ export default function MyCV() {
     return [...new Set(flat)].slice(0, limit);
   };
 
-  const exportATS = () => {
+  const exportATS = async () => {
     if (!profile) return;
+    const fitted = await fitCvToTwoPages(buildMasterImpactCv(profile));
+    const cv = fitted.cv;
     const content = `
-${profile.personal_info.name}
-${profile.personal_info.title}
-${profile.personal_info.location} | ${profile.personal_info.email} | ${profile.personal_info.website}
+${cv.personal_info.name}
+${cv.personal_info.title}
+${cv.personal_info.location} | ${cv.personal_info.email} | ${cv.personal_info.website}
 
 PROFESSIONAL SUMMARY
-${profile.summary}
+${cv.summary}
 
 EXPERIENCE
-${(profile.experience || []).map((exp: any) => `${exp.role} @ ${exp.company} (${exp.period})\n${(exp.bullets || []).map((b: string) => `• ${b}`).join('\n')}`).join('\n\n')}
+${(cv.experience || []).map((exp) => `${exp.role} @ ${exp.company} (${exp.period})\n${(exp.bullets || []).map((b) => `• ${b}`).join('\n')}`).join('\n\n')}
 
-SKILLS
-${(profile.hard_skills || []).join(', ')}
+TECHNICAL SKILLS
+${(cv.hard_skills || []).join(', ')}
+
+SELECTED PROJECTS
+${(cv.selected_projects || []).map((p) => `${p.name}${p.period ? ` (${p.period})` : ''}\n${p.impact || ''}${p.tech?.length ? `\nTech: ${p.tech.join(', ')}` : ''}${p.link ? `\n${p.link}` : ''}`).join('\n\n')}
 
 EDUCATION
-${(profile.education || []).map(formatEdu).join('\n')}
+${(cv.education || []).map(formatEdu).join('\n')}
     `.trim();
     
     const blob = new Blob([content], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `CV_${profile.personal_info.name.replace(/\s+/g, '_')}_ATS.txt`;
+    link.download = `CV_${String(profile.personal_info?.name || 'CV').replace(/\s+/g, '_')}_ATS.txt`;
     link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const closePdfPreview = () => {
+    if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+    setPdfPreviewUrl(null);
+  };
+
+  const previewPDF = async () => {
+    if (!profile || previewingPdf) return;
+    setPreviewingPdf(true);
+    try {
+      const cv = buildMasterImpactCv(profile);
+      const fitted = await fitCvToTwoPages(cv);
+      const blob = new Blob([fitted.buffer as BlobPart], { type: 'application/pdf' });
+      const nextUrl = URL.createObjectURL(blob);
+      if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+      setPdfPreviewUrl(nextUrl);
+      setPdfPreviewPages(fitted.pageCount);
+    } catch (err) {
+      console.error(err);
+      setStatusMsg('Não foi possível gerar a pré-visualização do PDF.');
+      setTimeout(() => setStatusMsg(null), 6000);
+    } finally {
+      setPreviewingPdf(false);
+    }
   };
 
   const exportPDF = async () => {
-    const { jsPDF } = await import('jspdf');
-    const doc = new jsPDF();
-    let y = 20;
-    const margin = 20;
-    const pageWidth = doc.internal.pageSize.getWidth();
-    
-    const addText = (text: string, size: number, bold = false, color = '#000000') => {
-      doc.setFont('helvetica', bold ? 'bold' : 'normal');
-      doc.setFontSize(size);
-      doc.setTextColor(color);
-      const splitText = doc.splitTextToSize(text, pageWidth - (margin * 2));
-      doc.text(splitText, margin, y);
-      y += (splitText.length * (size * 0.5)) + 4;
-    };
-
-    addText(profile.personal_info.name, 22, true);
-    addText(profile.personal_info.title, 14, false, '#444444');
-    addText(`${profile.personal_info.email} | ${profile.personal_info.location} | ${profile.personal_info.website || ''}`, 10);
-    y += 5;
-
-    addText('PROFESSIONAL SUMMARY', 12, true);
-    addText(profile.summary || '', 10);
-    y += 5;
-
-    addText('EXPERIENCE', 12, true);
-    (profile.experience || []).forEach((exp: any) => {
-      addText(`${exp.role} @ ${exp.company}`, 11, true);
-      addText(exp.period, 10, false, '#666666');
-      (exp.bullets || []).forEach((b: string) => addText(`- ${b}`, 10));
-      y += 2;
-    });
-
-    addText('EDUCATION', 12, true);
-    (profile.education || []).forEach((edu: any) => addText(formatEdu(edu), 10));
-    y += 5;
-
-    addText('TECHNICAL SKILLS', 12, true);
-    const skills = Array.isArray(profile.hard_skills) ? profile.hard_skills.join(', ') : '';
-    addText(skills, 10);
-
-    doc.save(`CV_${profile.personal_info.name.replace(/\s+/g, '_')}.pdf`);
+    if (!profile || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const cv = buildMasterImpactCv(profile);
+      const safeName = String(profile.personal_info?.name || 'CV').replace(/\s+/g, '_');
+      const { pageCount } = await downloadTwoPageMasterPdf(cv, `${safeName}_CV`);
+      setStatusMsg(`PDF de ${pageCount} páginas descarregado (sem repetições nem dados internos).`);
+    } catch (err) {
+      console.error(err);
+      setStatusMsg('Não foi possível gerar o PDF.');
+    } finally {
+      setExportingPdf(false);
+      setTimeout(() => setStatusMsg(null), 6000);
+    }
   };
 
   // Semantic Categorization for the Skills Cloud
@@ -243,9 +260,18 @@ ${(profile.education || []).map(formatEdu).join('\n')}
               </button>
               <button 
                 onClick={exportPDF}
-                className="flex items-center gap-2 px-8 py-4 bg-white text-black font-black uppercase text-xs tracking-widest rounded-full hover:bg-green-400 transition-all duration-300 transform hover:-translate-y-1 active:scale-95 shadow-xl shadow-white/5 cursor-pointer"
+                disabled={exportingPdf}
+                className="flex items-center gap-2 px-8 py-4 bg-white text-black font-black uppercase text-xs tracking-widest rounded-full hover:bg-green-400 transition-all duration-300 transform hover:-translate-y-1 active:scale-95 shadow-xl shadow-white/5 cursor-pointer disabled:opacity-60"
               >
-                <Download size={18} /> Download CV PDF
+                <Download size={18} /> {exportingPdf ? 'A gerar PDF...' : 'CV PDF (2 páginas)'}
+              </button>
+              <button
+                onClick={previewPDF}
+                disabled={previewingPdf}
+                className="flex items-center gap-2 px-6 py-4 bg-white/5 hover:bg-white/10 text-white/80 border border-white/15 font-black uppercase text-xs tracking-widest rounded-full transition-all duration-300 cursor-pointer disabled:opacity-60"
+              >
+                {previewingPdf ? <Loader2 size={16} className="animate-spin" /> : <Eye size={16} />}
+                {previewingPdf ? 'A preparar...' : 'Pré-visualizar PDF'}
               </button>
               <button 
                 onClick={exportATS}
@@ -255,6 +281,14 @@ ${(profile.education || []).map(formatEdu).join('\n')}
               </button>
             </div>
           </div>
+          <p className="mt-6 max-w-2xl text-sm text-white/45">
+            PDF executivo de 2 páginas pronto a enviar: sem repetições entre experiência e projetos, sem dados internos da empresa, e com skills agrupadas.
+          </p>
+          {statusMsg && (
+            <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-green-500/10 border border-green-500/25 text-xs font-medium text-green-300">
+              <CheckCircle2 size={14} /> {statusMsg}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 mt-16 pt-12 border-t border-white/5">
             <div className="group flex items-center gap-4">
@@ -517,6 +551,42 @@ ${(profile.education || []).map(formatEdu).join('\n')}
           </div>
         </footer>
       </div>
+
+      {/* PDF Preview Modal */}
+      {pdfPreviewUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+          <div className="bg-[#111115] border border-white/10 rounded-3xl max-w-5xl w-full h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-bold text-white">Pré-visualização do CV</span>
+                <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-green-500/15 text-green-300 border border-green-500/25">
+                  {pdfPreviewPages} páginas · A4
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={exportPDF}
+                  disabled={exportingPdf}
+                  className="flex items-center gap-2 px-4 py-2 bg-white text-black font-black uppercase text-[10px] tracking-widest rounded-full hover:bg-green-400 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Download size={14} /> Descarregar PDF
+                </button>
+                <button
+                  onClick={closePdfPreview}
+                  className="text-white/50 hover:text-white p-2 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={pdfPreviewUrl}
+              title="CV PDF Preview"
+              className="w-full flex-1 bg-white"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Edit Profile Modal */}
       {isEditModalOpen && (

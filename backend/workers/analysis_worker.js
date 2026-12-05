@@ -11,6 +11,7 @@ const cacheService = require('../services/cache_service');
 const vectorEngine = require('../vector_engine');
 const loggerService = require('../services/logger_service');
 const { buildCandidateDigest } = require('../services/cv_digest_service');
+const knowledgePyramidService = require('../services/knowledge_pyramid_service');
 
 const redisConnection = {
     host: process.env.REDIS_HOST || 'redis',
@@ -77,6 +78,16 @@ function initAnalysisWorker() {
                 `UPDATE jobs SET deep_intelligence_pack = $1, updated_at = NOW() WHERE linkedin_id = $2`,
                 [JSON.stringify(analysisResult), jobId]
             );
+
+            knowledgePyramidService
+                .ingestJobFit({
+                    matched: analysisResult.matched_skills || [],
+                    gaps: analysisResult.skills_gaps || analysisResult.missing_skills || [],
+                    jobTitle: extractedTitle,
+                    company: finalCompany,
+                    source: 'deep_analysis'
+                })
+                .catch((e) => loggerService.warn('pyramid', e.message));
 
             loggerService.info('worker', `✅ BullMQ analysis completed for Job: ${jobId}`);
             return { jobId, status: 'completed' };
