@@ -13,7 +13,8 @@
     "companion:watch": "node scripts/companion_watchdog.js",
     "ingest:repo": "node scripts/ingest_local_repo.js",
     "eval:cover-letter": "node scripts/eval_cover_letter.js",
-    "publish-public-cv": "node scripts/publish-public-cv.js"
+    "publish-public-cv": "node scripts/publish-public-cv.js",
+    "sync-cv": "node scripts/sync-jobhunter-cv.js"
   },
   "dependencies": {
     "@browserbasehq/stagehand": "^3.3.0",
