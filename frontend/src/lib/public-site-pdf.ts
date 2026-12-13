@@ -55,6 +55,10 @@ export function buildPublicSiteCv(data: PublicData) {
   const freelance = experience.find(r => /alygen/i.test(r.company));
   const bullets = roles.flatMap(r => r.bullets ?? []);
   const fact = (pattern: RegExp) => bullets.find(b => pattern.test(b)) || '';
+  const enablementLeadership = () => {
+    const bullet = bullets.find(b => /two prioritized boards/.test(b));
+    return bullet ? bullet.split(/(?<=[.!?])\s+/).slice(1, 4).join(' ') : '';
+  };
   const metric = (pattern: RegExp) => highlights.find(h => pattern.test(h.label));
   const project = (id: string) => projects.find(p => p.id === id);
   const paragraphs = data.summary.split(/\n\s*\n/);
@@ -108,7 +112,7 @@ export function buildPublicSiteCv(data: PublicData) {
     leadership: [
       'I prioritize the Innovation Hub (55+ tech/automation projects) by ROI and measured time saved on delivered work' +
         (savings ? ` (~${savings.value} estimated per month).` : '.'),
-      sentences(fact(/review junior/i))
+      enablementLeadership()
     ].filter(Boolean).join(' '),
     sales: fact(/distributors/i),
     education: data.education.slice(0, 2).map(formatEdu),
