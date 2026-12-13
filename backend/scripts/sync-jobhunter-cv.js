@@ -10,9 +10,7 @@ const path = require('path');
 
 const root = path.join(__dirname, '..', '..');
 const treRoot = process.env.CV_SITE_ROOT || path.join('C:', 'Users', 'habit', 'Desktop', 'rrrrr', 'tre');
-const pdfOut =
-  process.env.CV_EXPORT_PATH ||
-  path.join(treRoot, 'public', 'Vadym_Alyekseyenko_CV.pdf');
+const renderPublicPdf = path.join(treRoot, 'scripts', 'render-public-pdf.mjs');
 
 async function main() {
   const knowledgeService = require('../services/knowledge_service');
@@ -48,22 +46,16 @@ async function main() {
     process.exit(curate.status ?? 1);
   }
 
-  const frontend = path.join(root, 'frontend');
-  const vitest = spawnSync(
-    'npx',
-    ['vitest', 'run', 'src/__tests__/export-master-pdf.test.ts'],
-    {
-      cwd: frontend,
-      stdio: 'inherit',
-      env: { ...process.env, CV_EXPORT_PATH: pdfOut },
-      shell: true,
-    },
-  );
-  if (vitest.status !== 0) {
-    console.error('[sync-jobhunter-cv] master PDF export failed');
-    process.exit(vitest.status ?? 1);
+  const render = spawnSync(process.execPath, [renderPublicPdf], {
+    cwd: treRoot,
+    stdio: 'inherit',
+    env: { ...process.env, JOB_HUNTER_ROOT: root },
+  });
+  if (render.status !== 0) {
+    console.error('[sync-jobhunter-cv] public site PDF export failed');
+    process.exit(render.status ?? 1);
   }
-  console.log('[sync-jobhunter-cv] Wrote', pdfOut);
+  console.log('[sync-jobhunter-cv] Public site PDF refreshed via render-public-pdf.mjs');
   console.log('[sync-jobhunter-cv] Done. Push cv repo if public/ or cv.generated.json changed.');
 }
 

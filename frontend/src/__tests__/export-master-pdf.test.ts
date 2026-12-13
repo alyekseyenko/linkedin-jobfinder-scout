@@ -5,15 +5,10 @@ import { fitCvToTwoPages } from '../lib/ats-pdf-export';
 import { buildMasterImpactCv } from '../lib/master-cv';
 
 const CV_SOURCE = path.resolve(__dirname, '../../../backend/user_cv.json');
-const DEFAULT_OUT = path.resolve(
-  __dirname,
-  '../../../../rrrrr/tre/public/Vadym_Alyekseyenko_CV.pdf',
-);
-
 describe('export master PDF to CV site', () => {
-  it('writes Vadym_Alyekseyenko_CV.pdf when CV_EXPORT_PATH is set', async () => {
-    const dest = process.env.CV_EXPORT_PATH?.trim() || DEFAULT_OUT;
-    if (!fs.existsSync(CV_SOURCE)) return;
+  it('writes master PDF when CV_EXPORT_PATH is set', async () => {
+    const dest = process.env.CV_EXPORT_PATH?.trim();
+    if (!dest || !fs.existsSync(CV_SOURCE)) return;
 
     const rawCv = JSON.parse(fs.readFileSync(CV_SOURCE, 'utf8'));
     const master = buildMasterImpactCv(rawCv);
