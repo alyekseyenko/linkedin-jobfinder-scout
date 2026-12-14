@@ -123,7 +123,7 @@ export function buildPublicSiteCv(data: PublicData) {
     // €1,000 net, 8h x 22 days = €0.095/min. Desk intake 5-8 min by hand, about 1 min with Flash Lite
     // (~€0.02 on the longer metered draft). 10-20 intakes a day. Flash is the LiteLLM fallback.
     finops:
-      'About 40 staff work across both companies. At ESTORESRAINHA the Twenty desk, not each person, files 10 to 20 intakes a day. By hand that is 5 to 8 minutes each, about €5 to €15 of one colleague\'s day. Gemini Flash Lite on Vertex AI (EU, audit logs), metered in LiteLLM, drafts one in about a minute: about €1 to €2 of their time plus €0.20 to €0.40, and about 40 to 140 minutes back.',
+      'About 40 staff work across both companies. At ESTORESRAINHA, each colleague on the Twenty desk files 10 to 20 intakes a day. By hand that is 5 to 8 minutes each, about €5 to €15 of that person\'s day. Gemini Flash Lite on Vertex AI (EU, audit logs), metered in LiteLLM, drafts one in about a minute: about €1 to €2 of their time plus €0.20 to €0.40, and about 40 to 140 minutes back per person.',
     sales: fact(/distributors/i),
     education: data.education.slice(0, 2).map(formatEdu),
     languages: formatLanguageLine(data.languages), certifications
