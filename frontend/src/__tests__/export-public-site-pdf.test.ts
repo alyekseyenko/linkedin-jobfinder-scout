@@ -42,6 +42,10 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     expect(cv.leadership).toMatch(/55\+ tech|ROI/i);
     expect(cv.leadership).toMatch(/no formal authority/i);
     expect(cv.leadership).not.toContain('~~');
+    expect(cv.finops).toMatch(/10 to 20 intakes/);
+    expect(cv.finops).toMatch(/Flash Lite/);
+    expect(cv.finops).toMatch(/LiteLLM/);
+    expect(cv.finops).toMatch(/€0\.02/);
     expect(cv.leadership).not.toMatch(/junior developers/i);
     const decisions = new Set(cv.systems.map(s => s.text));
     expect(cv.cases.every(c => !decisions.has(c.text))).toBe(true);

@@ -120,6 +120,12 @@ export function buildPublicSiteCv(data: PublicData) {
         (savings ? ` (~${String(savings.value).replace(/^~/, '')} estimated per month).` : '.'),
       sentences(fact(/^Led adoption/), 2)
     ].filter(Boolean).join(' '),
+    // €1,000 net, 8h x 22 days = €0.095/min. Desk intake 5-8 min by hand, about 1 min with Flash Lite
+    // (~€0.02 on the longer metered draft). 10-20 intakes a day. Flash is the LiteLLM fallback.
+    finops:
+      'One colleague on €1,000 net files 10 to 20 intakes a day (client, service, notes and booking) and each takes 5 to 8 minutes by hand. ' +
+      'Gemini 3.5 Flash Lite on Vertex AI in the EU, metered in LiteLLM with Flash as fallback, drafts one in about a minute for about €0.02. ' +
+      'That returns roughly €4 to €13 of that person\'s day, against about €0.20 to €0.40 of model spend.',
     sales: fact(/distributors/i),
     education: data.education.slice(0, 2).map(formatEdu),
     languages: formatLanguageLine(data.languages), certifications
@@ -213,7 +219,8 @@ function secondPage(cv: Cv, trim: number): Block[] {
     { stack: [section('Engineering decisions'), ...cv.systems.slice(0, trim ? 3 : 4).map((s, i) => ({
       text: [{ text: `${s.title}.  `, bold: true, color: blue }, s.text],
       margin: [0, i ? 8 : 0, 0, 0]
-    }))] }
+    }))] },
+    ...(cv.finops && !trim ? [{ text: [{ text: 'Intake cost.  ', bold: true, color: blue }, cv.finops], margin: [0, 8, 0, 0] }] : [])
   ];
   if (cv.freelance) {
     const f = cv.freelance;
