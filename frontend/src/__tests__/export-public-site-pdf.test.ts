@@ -42,7 +42,8 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     expect(cv.leadership).toMatch(/55\+ tech|ROI/i);
     expect(cv.leadership).toMatch(/no formal authority/i);
     expect(cv.leadership).not.toContain('~~');
-    expect(cv.finops).toMatch(/10 to 20 Twenty intakes/);
+    expect(cv.finops).toMatch(/5 to 6 intakes a day/);
+    expect(cv.finops).toMatch(/120 field jobs/);
     expect(cv.finops).toMatch(/ESTORESRAINHA/);
     expect(cv.finops).toMatch(/GDPR: audit logs, prompts not stored/);
     expect(cv.finops).toMatch(/Flash Lite/);

@@ -120,7 +120,7 @@ export function buildPublicSiteCv(data: PublicData) {
         (savings ? ` (~${String(savings.value).replace(/^~/, '')} estimated per month).` : '.'),
       sentences(fact(/^Led adoption/), 2)
     ].filter(Boolean).join(' '),
-    finops: fact(/10 to 20 Twenty intakes/),
+    finops: fact(/5 to 6 intakes/),
     sales: fact(/distributors/i),
     education: data.education.slice(0, 2).map(formatEdu),
     languages: formatLanguageLine(data.languages), certifications
