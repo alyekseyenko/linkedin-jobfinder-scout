@@ -73,7 +73,8 @@ export function buildPublicSiteCv(data: PublicData) {
     blinds_field_ops_pwa: p => [sentences(p.problem), sentences(p.built)].filter(Boolean).join(' '),
     orcamentos_ia_platform: p => [sentences(p.problem),
       fact(/price tiers/i).replace(/,\s*and the LLM only calls tools.*$/i, '.')].filter(Boolean).join(' '),
-    habitai_unified_platform: () => fact(/new-client setup/i)
+    habitai_unified_platform: () =>
+      'At ESTORESRAINHA, each colleague files 10 to 20 Twenty intakes a day. Gemini Flash Lite on Vertex AI (EU, audit logs), metered in LiteLLM, cuts that from 5 to 8 minutes to about a minute, at about €0.02 a draft.'
   };
   const cases = PDF_PRODUCT_CASES.map(({ id, title, metric: metricRe, unit }) => {
     const src = project(id);
@@ -81,9 +82,11 @@ export function buildPublicSiteCv(data: PublicData) {
     if (!src || !text) return null;
     const turn = src.impact?.[0]?.match(/from (.+?) to (.+?) with /i);
     const caseOutcome =
-      id === 'orcamentos_ia_platform' && turn
-        ? `From ${turn[1]} to ${turn[2]}`
-        : outcome(metric(metricRe)?.value, unit);
+      id === 'habitai_unified_platform'
+        ? '5 to 8 min to ~1 min'
+        : id === 'orcamentos_ia_platform' && turn
+          ? `From ${turn[1]} to ${turn[2]}`
+          : outcome(metric(metricRe)?.value, unit);
     return { title, source: src, outcome: caseOutcome, text };
   }).filter((c): c is NonNullable<typeof c> => !!c);
 
@@ -217,8 +220,7 @@ function secondPage(cv: Cv, trim: number): Block[] {
     { stack: [section('Engineering decisions'), ...cv.systems.slice(0, trim ? 3 : 4).map((s, i) => ({
       text: [{ text: `${s.title}.  `, bold: true, color: blue }, s.text],
       margin: [0, i ? 8 : 0, 0, 0]
-    }))] },
-    ...(cv.finops && !trim ? [{ text: [{ text: 'Intake cost.  ', bold: true, color: blue }, cv.finops], margin: [0, 8, 0, 0] }] : [])
+    }))] }
   ];
   if (cv.freelance) {
     const f = cv.freelance;
