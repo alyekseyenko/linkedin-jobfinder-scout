@@ -43,7 +43,7 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     expect(cv.leadership).toMatch(/no formal authority/i);
     expect(cv.leadership).not.toContain('~~');
     expect(cv.finops).toMatch(/10 to 20 intakes/);
-    expect(cv.finops).toMatch(/40 staff/);
+    expect(cv.finops).toMatch(/ESTORESRAINHA Twenty/);
     expect(cv.finops).toMatch(/Flash Lite/);
     expect(cv.finops).toMatch(/LiteLLM/);
     expect(cv.finops).toMatch(/€0\.02/);
