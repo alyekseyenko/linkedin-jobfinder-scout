@@ -55,10 +55,6 @@ export function buildPublicSiteCv(data: PublicData) {
   const freelance = experience.find(r => /alygen/i.test(r.company));
   const bullets = roles.flatMap(r => r.bullets ?? []);
   const fact = (pattern: RegExp) => bullets.find(b => pattern.test(b)) || '';
-  const enablementLeadership = () => {
-    const bullet = bullets.find(b => /two prioritized boards/.test(b));
-    return bullet ? bullet.split(/(?<=[.!?])\s+/).slice(1, 4).join(' ') : '';
-  };
   const metric = (pattern: RegExp) => highlights.find(h => pattern.test(h.label));
   const project = (id: string) => projects.find(p => p.id === id);
   const paragraphs = data.summary.split(/\n\s*\n/);
@@ -72,15 +68,23 @@ export function buildPublicSiteCv(data: PublicData) {
     workflow && { value: workflow.value, label: 'workflows in production' }
   ].filter(m => !!m);
 
+  // Page 1 tells problem and outcome; page 2 owns the decision text, so the two never repeat.
+  const caseText: Record<string, (p: Project) => string> = {
+    blinds_field_ops_pwa: p => [sentences(p.problem), sentences(p.built)].filter(Boolean).join(' '),
+    orcamentos_ia_platform: p => [sentences(p.problem),
+      fact(/price tiers/i).replace(/,\s*and the LLM only calls tools.*$/i, '.')].filter(Boolean).join(' '),
+    habitai_unified_platform: () => fact(/new-client setup/i)
+  };
   const cases = PDF_PRODUCT_CASES.map(({ id, title, metric: metricRe, unit }) => {
     const src = project(id);
-    if (!src?.decision) return null;
+    const text = src && caseText[id]?.(src);
+    if (!src || !text) return null;
     const turn = src.impact?.[0]?.match(/from (.+?) to (.+?) with /i);
     const caseOutcome =
       id === 'orcamentos_ia_platform' && turn
         ? `From ${turn[1]} to ${turn[2]}`
         : outcome(metric(metricRe)?.value, unit);
-    return { title, source: src, outcome: caseOutcome, text: src.decision };
+    return { title, source: src, outcome: caseOutcome, text };
   }).filter((c): c is NonNullable<typeof c> => !!c);
 
   const systems = PDF_ENGINEERING_DECISIONS.map(({ id, title }) => {
@@ -93,11 +97,13 @@ export function buildPublicSiteCv(data: PublicData) {
   const skills = [
     { label: 'Product', items: group('Engineering', 6) },
     { label: 'AI & automation', items: [
-      ...group('AI', 20).filter(s => !/skills|spec kit/i.test(s)).slice(0, 5),
+      ...group('AI', 20).filter(s => !/skills|spec kit/i.test(s)).slice(0, 4),
+      ...group('Cloud & Ops', 20).filter(s => s === 'Gemini API'),
       ...group('Automation & CRM', 1)
     ] },
     { label: 'Data & delivery', items: [
-      ...group('Data Engineering & Governance', 4), ...group('Cloud & Ops', 1),
+      ...group('Data Engineering & Governance', 4),
+      ...group('Cloud & Ops', 20).filter(s => /^(Docker|Hetzner Cloud|Google Cloud Platform)$/.test(s)),
       ...group('Engineering Practices & Quality', 20).filter(s => /GitHub Actions|pytest|Vitest/i.test(s))
     ] }
   ].filter(g => g.items.length);
@@ -111,8 +117,8 @@ export function buildPublicSiteCv(data: PublicData) {
     latest: roles[0]?.bullets?.[0],
     leadership: [
       'I prioritize the Innovation Hub (55+ tech/automation projects) by ROI and measured time saved on delivered work' +
-        (savings ? ` (~${savings.value} estimated per month).` : '.'),
-      enablementLeadership()
+        (savings ? ` (~${String(savings.value).replace(/^~/, '')} estimated per month).` : '.'),
+      sentences(fact(/^Led adoption/), 2)
     ].filter(Boolean).join(' '),
     sales: fact(/distributors/i),
     education: data.education.slice(0, 2).map(formatEdu),
@@ -185,7 +191,8 @@ function firstPage(cv: Cv, portrait: string, trim: number): Block[] {
     }
     jobs.push({ ...row({ text: role.role, color: ink }, role.period), margin: [0, 2, 0, 0] });
   }
-  if (cv.latest || cv.leadership) jobs.push({ text: cv.latest || cv.leadership, margin: [0, 8, 0, 0] });
+  if (cv.latest) jobs.push({ text: cv.latest, margin: [0, 8, 0, 0] });
+  if (cv.leadership) jobs.push({ text: cv.leadership, margin: [0, 4, 0, 0] });
   if (!trim && cv.sales) jobs.push({ text: cv.sales, margin: [0, 4, 0, 0] });
   const cases = cv.cases.map((c, i) => ({ stack: [
     ...(i === 0 ? [section('Selected products')] : []),

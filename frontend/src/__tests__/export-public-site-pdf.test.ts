@@ -40,9 +40,11 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     ]);
     expect(cv.cases.every(c => !c.outcome.includes('→'))).toBe(true);
     expect(cv.leadership).toMatch(/55\+ tech|ROI/i);
-    expect(cv.leadership).toMatch(/Trello|Notion|marketing and UX/i);
-    expect(cv.leadership).toMatch(/coach ~40 staff/i);
+    expect(cv.leadership).toMatch(/no formal authority/i);
+    expect(cv.leadership).not.toContain('~~');
     expect(cv.leadership).not.toMatch(/junior developers/i);
+    const decisions = new Set(cv.systems.map(s => s.text));
+    expect(cv.cases.every(c => !decisions.has(c.text))).toBe(true);
   });
 
   it('fits a longer profile without truncating the primary cases', async () => {
