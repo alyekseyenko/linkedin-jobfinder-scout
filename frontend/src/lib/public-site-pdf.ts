@@ -63,7 +63,7 @@ export function buildPublicSiteCv(data: PublicData) {
   const savings = metric(/saved each month/i);
   const team = metric(/daily users/i);
   const metrics = [
-    savings && { value: savings.value, label: 'estimated savings per month' },
+    savings && { value: savings.value, label: 'saved each month by workflows' },
     team && { value: team.value, label: 'using the tools daily' },
     workflow && { value: workflow.value, label: 'workflows in production' }
   ].filter(m => !!m);
@@ -116,8 +116,7 @@ export function buildPublicSiteCv(data: PublicData) {
     roles, metrics, cases, systems, freelance, alygen, skills,
     latest: roles[0]?.bullets?.[0],
     leadership: [
-      'I prioritize the Innovation Hub (55+ tech/automation projects) by ROI and measured time saved on delivered work' +
-        (savings ? ` (~${String(savings.value).replace(/^~/, '')} estimated per month).` : '.'),
+      'I prioritize the Innovation Hub (55+ projects) by ROI. The ~465 hours a month are the workflows, not the model.',
       sentences(fact(/^Led adoption/), 2)
     ].filter(Boolean).join(' '),
     finops: fact(/5 to 6 intakes/),

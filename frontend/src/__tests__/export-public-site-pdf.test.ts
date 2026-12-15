@@ -39,7 +39,8 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
       'AI boundaries'
     ]);
     expect(cv.cases.every(c => !c.outcome.includes('→'))).toBe(true);
-    expect(cv.leadership).toMatch(/55\+ tech|ROI/i);
+    expect(cv.leadership).toMatch(/55\+ projects/);
+    expect(cv.leadership).toMatch(/workflows, not the model/);
     expect(cv.leadership).toMatch(/brainstorm/i);
     expect(cv.leadership).toMatch(/Trello/);
     expect(cv.leadership).toMatch(/CEO and I choose/);
