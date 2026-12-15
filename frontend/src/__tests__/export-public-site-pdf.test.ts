@@ -42,6 +42,8 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     expect(cv.leadership).toMatch(/55\+ tech|ROI/i);
     expect(cv.leadership).toMatch(/no formal authority/i);
     expect(cv.leadership).not.toContain('~~');
+    expect(cv.noteSummary).toMatch(/75 seconds to 20/);
+    expect(cv.noteSummary).toMatch(/Stored once for every admin/);
     expect(cv.finops).toMatch(/5 to 6 intakes a day/);
     expect(cv.finops).toMatch(/120 field jobs/);
     expect(cv.finops).toMatch(/ESTORESRAINHA/);
@@ -72,6 +74,7 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     expect(result.pageCount).toBe(2);
     expect(result.ends.map(e => e.pageNumber)).toEqual([1, 2]);
     expect(result.ends.every(e => e.top > 690 && e.top < 787)).toBe(true);
+    expect(result.fits[0].trim).toBeLessThan(2);
     if (dest) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, result.buffer);

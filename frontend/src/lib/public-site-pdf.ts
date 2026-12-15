@@ -121,6 +121,7 @@ export function buildPublicSiteCv(data: PublicData) {
       sentences(fact(/^Led adoption/), 2)
     ].filter(Boolean).join(' '),
     finops: fact(/5 to 6 intakes/),
+    noteSummary: fact(/75 seconds to 20/),
     sales: fact(/distributors/i),
     education: data.education.slice(0, 2).map(formatEdu),
     languages: formatLanguageLine(data.languages), certifications
@@ -192,15 +193,16 @@ function firstPage(cv: Cv, portrait: string, trim: number): Block[] {
     }
     jobs.push({ ...row({ text: role.role, color: ink }, role.period), margin: [0, 2, 0, 0] });
   }
-  if (cv.latest) jobs.push({ text: cv.latest, margin: [0, 8, 0, 0] });
+  if (cv.latest && !cv.noteSummary) jobs.push({ text: cv.latest, margin: [0, 8, 0, 0] });
   if (cv.finops) jobs.push({ text: cv.finops, margin: [0, 4, 0, 0] });
+  if (cv.noteSummary && trim < 2) jobs.push({ text: cv.noteSummary, margin: [0, 4, 0, 0] });
   if (cv.leadership) jobs.push({ text: cv.leadership, margin: [0, 4, 0, 0] });
-  if (!trim && cv.sales) jobs.push({ text: cv.sales, margin: [0, 4, 0, 0] });
+  if (!trim && cv.sales && !cv.noteSummary) jobs.push({ text: cv.sales, margin: [0, 4, 0, 0] });
   const cases = cv.cases.map((c, i) => ({ stack: [
     ...(i === 0 ? [section('Selected products')] : []),
     row(title(c.title), c.outcome),
     { text: c.text, margin: [0, 3, 0, 0] },
-    ...(trim < 2 ? [{ text: c.source?.tech.slice(0, 5).join('   /   '), color: muted, fontSize: 9.6,
+    ...(trim < 1 ? [{ text: c.source?.tech.slice(0, 5).join('   /   '), color: muted, fontSize: 9.6,
       margin: [0, 3, 0, 0] }] : [])
   ] }));
   return [
