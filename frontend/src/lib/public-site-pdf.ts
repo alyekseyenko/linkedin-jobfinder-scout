@@ -121,6 +121,7 @@ export function buildPublicSiteCv(data: PublicData) {
     ].filter(Boolean).join(' '),
     finops: fact(/5 to 6 intakes/),
     noteSummary: fact(/75 seconds to 20/),
+    chatGuard: fact(/cannot delete them/),
     sales: fact(/distributors/i),
     education: data.education.slice(0, 2).map(formatEdu),
     languages: formatLanguageLine(data.languages), certifications
@@ -195,6 +196,7 @@ function firstPage(cv: Cv, portrait: string, trim: number): Block[] {
   if (cv.latest && !cv.noteSummary) jobs.push({ text: cv.latest, margin: [0, 8, 0, 0] });
   if (cv.finops) jobs.push({ text: cv.finops, margin: [0, 4, 0, 0] });
   if (cv.noteSummary && trim < 2) jobs.push({ text: cv.noteSummary, margin: [0, 4, 0, 0] });
+  if (cv.chatGuard && trim < 2) jobs.push({ text: cv.chatGuard, margin: [0, 4, 0, 0] });
   if (cv.leadership) jobs.push({ text: cv.leadership, margin: [0, 4, 0, 0] });
   if (!trim && cv.sales && !cv.noteSummary) jobs.push({ text: cv.sales, margin: [0, 4, 0, 0] });
   const cases = cv.cases.map((c, i) => ({ stack: [
