@@ -42,6 +42,7 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     expect(cv.leadership).toMatch(/55\+ tech|ROI/i);
     expect(cv.leadership).toMatch(/no formal authority/i);
     expect(cv.leadership).not.toContain('~~');
+    expect(cv.noteSummary).toMatch(/Google Cloud Vertex AI/);
     expect(cv.noteSummary).toMatch(/75 seconds to 20/);
     expect(cv.noteSummary).toMatch(/Stored once for every admin/);
     expect(cv.finops).toMatch(/5 to 6 intakes a day/);
