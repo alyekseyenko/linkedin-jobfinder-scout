@@ -40,7 +40,7 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     ]);
     expect(cv.cases.every(c => !c.outcome.includes('→'))).toBe(true);
     expect(cv.leadership).toMatch(/55\+ projects/);
-    expect(cv.leadership).toMatch(/saved through automated workflows/);
+    expect(cv.leadership).toMatch(/workflows, not the model/);
     expect(cv.leadership).toMatch(/brainstorm/i);
     expect(cv.leadership).toMatch(/Trello/);
     expect(cv.leadership).toMatch(/CEO and I choose/);

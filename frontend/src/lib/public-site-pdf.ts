@@ -116,7 +116,7 @@ export function buildPublicSiteCv(data: PublicData) {
     roles, metrics, cases, systems, freelance, alygen, skills,
     latest: roles[0]?.bullets?.[0],
     leadership: [
-      'I prioritize the Innovation Hub (55+ projects) by ROI. About 465 hours a month are saved through automated workflows.',
+      'I prioritize the Innovation Hub (55+ projects) by ROI. The ~465 hours a month are the workflows, not the model.',
       sentences(fact(/^Led adoption/), 2)
     ].filter(Boolean).join(' '),
     finops: fact(/5 to 6 intakes/),
