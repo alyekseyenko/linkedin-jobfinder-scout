@@ -59,13 +59,13 @@ export function buildPublicSiteCv(data: PublicData) {
   const project = (id: string) => projects.find(p => p.id === id);
   const paragraphs = data.summary.split(/\n\s*\n/);
   const alygen = project('alygen_crm_b2b');
-  const workflow = metric(/production workflows/i);
-  const savings = metric(/saved each month/i);
-  const team = metric(/daily users/i);
+  const jobs = metric(/field jobs/i);
+  const intake = metric(/new CRM client/i);
+  const licences = metric(/licences avoided/i);
   const metrics = [
-    savings && { value: savings.value, label: 'saved each month by workflows' },
-    team && { value: team.value, label: 'using the tools daily' },
-    workflow && { value: workflow.value, label: 'workflows in production' }
+    jobs && { value: jobs.value, label: 'field jobs a month' },
+    intake && { value: intake.value, label: 'to file a new client' },
+    licences && { value: licences.value, label: 'a year in licences not bought' }
   ].filter(m => !!m);
 
   // Page 1 tells problem and outcome; page 2 owns the decision text, so the two never repeat.

@@ -28,7 +28,12 @@ describe.skipIf(!dest && !fs.existsSync(paths.json))('public site PDF', () => {
     data.certifications.push({ name: 'New qualification', issued: '2099' });
     const cv = buildPublicSiteCv(data);
     expect(cv.roles[0].role).toBe('Updated role');
-    expect(cv.metrics.some(m => m.value === 123)).toBe(true);
+    expect(cv.metrics.map(m => String(m.value))).toEqual([
+      expect.stringMatching(/120/),
+      expect.stringMatching(/1 min/),
+      expect.stringMatching(/€30k/)
+    ]);
+    expect(cv.metrics.some(m => m.value === 123)).toBe(false);
     expect(cv.certifications[0].name).toBe('New qualification');
     expect(cv.cases.length).toBe(3);
     expect(cv.systems.length).toBe(4);
