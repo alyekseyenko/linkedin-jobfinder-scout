@@ -15,7 +15,7 @@ type Project = {
 const PDF_PRODUCT_CASES: Array<{ id: string; title: string; metric: RegExp; unit: string }> = [
   { id: 'blinds_field_ops_pwa', title: 'Field service', metric: /field jobs/i, unit: 'jobs/month' },
   { id: 'orcamentos_ia_platform', title: 'Multi-supplier quoting', metric: /CRM client|quote/i, unit: '' },
-  { id: 'habitai_unified_platform', title: 'AI-assisted CRM entry', metric: /CRM client/i, unit: 'per client' }
+  { id: 'habitai_unified_platform', title: 'Sales, stock and deliveries', metric: /CRM client/i, unit: '' }
 ];
 
 /** Page-2 senior decisions — fixed ids. */
@@ -73,7 +73,7 @@ export function buildPublicSiteCv(data: PublicData) {
     blinds_field_ops_pwa: p => [sentences(p.problem), sentences(p.built)].filter(Boolean).join(' '),
     orcamentos_ia_platform: p => [sentences(p.problem),
       fact(/price tiers/i).replace(/,\s*and the LLM only calls tools.*$/i, '.')].filter(Boolean).join(' '),
-    habitai_unified_platform: p => p.impact?.find(line => /~30 s/.test(line)) || ''
+    habitai_unified_platform: p => p.impact?.[0] || ''
   };
   const cases = PDF_PRODUCT_CASES.map(({ id, title, metric: metricRe, unit }) => {
     const src = project(id);
@@ -81,7 +81,9 @@ export function buildPublicSiteCv(data: PublicData) {
     if (!src || !text) return null;
     const turn = src.impact?.[0]?.match(/from (.+?) to (.+?) with /i);
     const caseOutcome =
-      id === 'orcamentos_ia_platform' && turn
+      id === 'habitai_unified_platform'
+        ? 'Without opening the ERP'
+        : id === 'orcamentos_ia_platform' && turn
         ? `From ${turn[1]} to ${turn[2]}`
         : outcome(metric(metricRe)?.value, unit);
     return { title, source: src, outcome: caseOutcome, text };
